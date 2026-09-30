@@ -80,7 +80,7 @@ export const App: React.FC = () => {
         <GestureStatus />
         <PerfMeter />
         <WebcamOverlay videoRef={videoRef} canvasRef={canvasRef} />
-        <CameraGate videoRef={videoRef} canvasRef={canvasRef} />
+        <CameraGate />
         <HowToInteract />
 
         {/* Dev Mode Banner */}

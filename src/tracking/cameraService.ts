@@ -1,11 +1,9 @@
 export interface CameraStartResult {
   stream: MediaStream;
-  videoElement: HTMLVideoElement;
 }
 
 class CameraService {
   private currentStream: MediaStream | null = null;
-  private videoElement: HTMLVideoElement | null = null;
 
   public async requestCamera(): Promise<CameraStartResult> {
     this.stopCamera();
@@ -27,23 +25,7 @@ class CameraService {
     try {
       const stream = await navigator.mediaDevices.getUserMedia(constraints);
       this.currentStream = stream;
-
-      const video = document.createElement('video');
-      video.playsInline = true;
-      video.muted = true;
-      video.autoplay = true;
-      video.srcObject = stream;
-
-      // Wait for video metadata to load and dimensions to be nonzero
-      await new Promise<void>((resolve, reject) => {
-        video.onloadedmetadata = () => {
-          video.play().then(() => resolve()).catch(reject);
-        };
-        video.onerror = () => reject(new Error('Video element failed to play stream'));
-      });
-
-      this.videoElement = video;
-      return { stream, videoElement: video };
+      return { stream };
     } catch (err: unknown) {
       const error = err as Error;
       if (error.name === 'NotAllowedError' || error.name === 'PermissionDeniedError') {
@@ -58,10 +40,6 @@ class CameraService {
     }
   }
 
-  public getVideoElement(): HTMLVideoElement | null {
-    return this.videoElement;
-  }
-
   public getStream(): MediaStream | null {
     return this.currentStream;
   }
@@ -72,11 +50,6 @@ class CameraService {
         track.stop();
       });
       this.currentStream = null;
-    }
-
-    if (this.videoElement) {
-      this.videoElement.srcObject = null;
-      this.videoElement = null;
     }
   }
 }

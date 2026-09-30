@@ -25,6 +25,7 @@ interface AppState {
   selectedModelId: string;
   selectedElementKey: string;
   selectedPartInfo: SelectedPartInfo | null;
+  isModelPickerOpen: boolean;
 
   // Camera & Tracking UI
   cameraStatus: CameraStatus;
@@ -48,6 +49,8 @@ interface AppState {
   setSelectedModelId: (id: string) => void;
   setSelectedElementKey: (key: string) => void;
   setSelectedPartInfo: (info: SelectedPartInfo | null) => void;
+  setModelPickerOpen: (open: boolean) => void;
+  toggleModelPicker: () => void;
   setCameraStatus: (status: CameraStatus, errorMsg?: string | null) => void;
   setWebcamPreviewOpen: (open: boolean) => void;
   setTrackingWarning: (warning: string | null) => void;
@@ -75,6 +78,7 @@ export const useAppStore = create<AppState>((set) => ({
     title: `${ELEMENTS['C'].name} (${ELEMENTS['C'].symbol}) Nucleus`,
     description: ELEMENTS['C'].blurb,
   },
+  isModelPickerOpen: false,
 
   cameraStatus: 'prompt',
   cameraErrorMessage: null,
@@ -107,6 +111,8 @@ export const useAppStore = create<AppState>((set) => ({
     });
   },
   setSelectedPartInfo: (info) => set({ selectedPartInfo: info }),
+  setModelPickerOpen: (open) => set({ isModelPickerOpen: open }),
+  toggleModelPicker: () => set((state) => ({ isModelPickerOpen: !state.isModelPickerOpen })),
   setCameraStatus: (cameraStatus, cameraErrorMessage = null) =>
     set({ cameraStatus, cameraErrorMessage }),
   setWebcamPreviewOpen: (isWebcamPreviewOpen) => set({ isWebcamPreviewOpen }),

@@ -12,6 +12,8 @@
 | Gesture Mutual Exclusivity | Two-hand pinch overrides single-hand; Fist-rotate strictly locked out during pinch; Cooldown on transition | Prevents conflicting physics forces and erratic model jumping during gesture switches. |
 | Fist-Rotate Engagement | Fist rotation activates only when hand is within model engagement radius | Prevents accidental background camera rotations when a user rests their hand or makes an unrelated fist outside the model boundary. |
 | Spring Physics | Damped harmonic oscillator on electron release | Gives tactile, satisfying feedback when releasing grabbed subatomic particles back to their quantum orbits. |
+| Camera Stream Lifecycle | Unified inside WebcamOverlay with explicit DOM property muted=true and performance.now() timestamps | Resolves Chromium autoplay policy restrictions and prevents clock skew between vision inference and interaction engine. |
+| Model Picker UX | Collapsible pill trigger with explicit close button and auto-close on selection | Eliminates persistent modal overlays that occluded the webcam feed and gesture preview. |
 | Deployment Platform | Cloudflare Pages (Free tier) | Free unlimited bandwidth, built-in global CDN edge network, instant Git deployments, and full custom header support for Permissions-Policy. |
 
 ---

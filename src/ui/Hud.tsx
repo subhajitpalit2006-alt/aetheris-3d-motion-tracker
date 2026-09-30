@@ -2,20 +2,26 @@ import React from 'react';
 import { useAppStore } from '../store/useAppStore';
 import { ELEMENTS } from '../data/elements';
 import { interactionEngine } from '../interaction/interactionEngine';
-import { HelpCircle, Activity, RotateCcw, Eye } from 'lucide-react';
+import { HelpCircle, Activity, RotateCcw, Eye, Layers } from 'lucide-react';
 
 export const Hud: React.FC = () => {
+  const selectedModelId = useAppStore((state) => state.selectedModelId);
   const selectedElementKey = useAppStore((state) => state.selectedElementKey);
   const element = ELEMENTS[selectedElementKey] || ELEMENTS['C'];
+
   const isPerfMeterOpen = useAppStore((state) => state.isPerfMeterOpen);
   const setPerfMeterOpen = useAppStore((state) => state.setPerfMeterOpen);
   const setTutorialOpen = useAppStore((state) => state.setTutorialOpen);
   const isWebcamPreviewOpen = useAppStore((state) => state.isWebcamPreviewOpen);
   const setWebcamPreviewOpen = useAppStore((state) => state.setWebcamPreviewOpen);
+  const toggleModelPicker = useAppStore((state) => state.toggleModelPicker);
+  const isModelPickerOpen = useAppStore((state) => state.isModelPickerOpen);
 
   const handleResetOrientation = () => {
     interactionEngine.resetTransform();
   };
+
+  const isWater = selectedModelId === 'water_molecule';
 
   return (
     <header
@@ -32,9 +38,10 @@ export const Hud: React.FC = () => {
         zIndex: 20,
       }}
     >
-      {/* Left: Branding & Model Indicator */}
+      {/* Left: Branding & Model Indicator (Clickable to toggle picker) */}
       <div
         className="glass-panel tech-bracket"
+        onClick={toggleModelPicker}
         style={{
           padding: '8px 16px',
           borderRadius: 6,
@@ -42,7 +49,10 @@ export const Hud: React.FC = () => {
           flexDirection: 'column',
           gap: 2,
           pointerEvents: 'auto',
+          cursor: 'pointer',
+          transition: 'all 0.2s ease',
         }}
+        title="Click to toggle Model & Element selector"
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <span style={{ color: '#00f0ff', fontSize: 13, fontWeight: 700, letterSpacing: '0.15em' }}>
@@ -55,12 +65,25 @@ export const Hud: React.FC = () => {
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 2 }}>
           <span style={{ fontSize: 11, color: '#00f0ff', opacity: 0.8 }}>MODEL:</span>
-          <span style={{ fontSize: 12, fontWeight: 600, color: '#f8fafc' }}>
-            {element.name} ({element.symbol})
-          </span>
-          <span style={{ fontSize: 10, color: '#94a3b8', background: 'rgba(0, 240, 255, 0.12)', padding: '1px 6px', borderRadius: 3 }}>
-            Z = {element.atomicNumber}
-          </span>
+          {isWater ? (
+            <>
+              <span style={{ fontSize: 12, fontWeight: 600, color: '#f8fafc' }}>
+                Water Molecule (H₂O)
+              </span>
+              <span style={{ fontSize: 10, color: '#00f0ff', background: 'rgba(0, 240, 255, 0.15)', padding: '1px 6px', borderRadius: 3 }}>
+                Polar Covalent
+              </span>
+            </>
+          ) : (
+            <>
+              <span style={{ fontSize: 12, fontWeight: 600, color: '#f8fafc' }}>
+                {element.name} ({element.symbol})
+              </span>
+              <span style={{ fontSize: 10, color: '#94a3b8', background: 'rgba(0, 240, 255, 0.12)', padding: '1px 6px', borderRadius: 3 }}>
+                Z = {element.atomicNumber}
+              </span>
+            </>
+          )}
         </div>
       </div>
 
@@ -73,6 +96,16 @@ export const Hud: React.FC = () => {
           pointerEvents: 'auto',
         }}
       >
+        {/* Toggle Model Selector */}
+        <button
+          className={`tech-button ${isModelPickerOpen ? 'active' : ''}`}
+          onClick={toggleModelPicker}
+          title="Toggle Model Selector"
+        >
+          <Layers size={13} />
+          <span>Models</span>
+        </button>
+
         {/* Reset Transform */}
         <button
           className="tech-button"

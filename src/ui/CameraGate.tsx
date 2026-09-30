@@ -4,10 +4,7 @@ import { cameraService } from '../tracking/cameraService';
 import { handTracker } from '../tracking/handTracker';
 import { Video, ShieldCheck, AlertTriangle, MousePointer } from 'lucide-react';
 
-export const CameraGate: React.FC<{
-  videoRef: React.RefObject<HTMLVideoElement>;
-  canvasRef: React.RefObject<HTMLCanvasElement>;
-}> = ({ videoRef, canvasRef }) => {
+export const CameraGate: React.FC = () => {
   const cameraStatus = useAppStore((state) => state.cameraStatus);
   const cameraErrorMessage = useAppStore((state) => state.cameraErrorMessage);
   const setCameraStatus = useAppStore((state) => state.setCameraStatus);
@@ -23,37 +20,10 @@ export const CameraGate: React.FC<{
       await handTracker.initialize();
 
       // 2. Request camera stream
-      const { stream } = await cameraService.requestCamera();
+      await cameraService.requestCamera();
 
-      // Link stream to DOM video element
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        await new Promise<void>((resolve) => {
-          const vid = videoRef.current;
-          if (!vid) return resolve();
-
-          if (vid.readyState >= 2) {
-            resolve();
-          } else {
-            vid.onloadeddata = () => resolve();
-          }
-          vid.play().then(() => resolve()).catch(console.error);
-        });
-      }
-
+      // 3. Set camera status to granted - WebcamOverlay will attach stream and run loop
       setCameraStatus('granted');
-
-      // 3. Start detection loop
-      if (videoRef.current && canvasRef.current) {
-        handTracker.start(videoRef.current, canvasRef.current, (metrics) => {
-          const store = useAppStore.getState();
-          store.setFpsData({
-            ...store.fpsData,
-            trackingFps: metrics.trackingFps,
-            latencyMs: metrics.latencyMs,
-          });
-        });
-      }
     } catch (err: any) {
       console.error('Camera initialization failed:', err);
       const msg = err.message || '';

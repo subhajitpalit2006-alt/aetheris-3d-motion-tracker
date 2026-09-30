@@ -1,5 +1,7 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { useAppStore } from '../store/useAppStore';
+import { cameraService } from '../tracking/cameraService';
+import { handTracker } from '../tracking/handTracker';
 import { Minimize2, Maximize2, Camera } from 'lucide-react';
 
 export const WebcamOverlay: React.FC<{
@@ -12,6 +14,65 @@ export const WebcamOverlay: React.FC<{
 
   const isVisible = cameraStatus === 'granted';
 
+  // Ensure stream is bound and tracking starts when cameraStatus becomes granted
+  useEffect(() => {
+    if (cameraStatus !== 'granted') return;
+
+    const video = videoRef.current;
+    const canvas = canvasRef.current;
+    if (!video || !canvas) return;
+
+    const stream = cameraService.getStream();
+    if (!stream) return;
+
+    video.srcObject = stream;
+    video.muted = true;
+    video.defaultMuted = true;
+    video.playsInline = true;
+
+    let isCancelled = false;
+
+    const startTracking = () => {
+      if (isCancelled) return;
+      handTracker.start(video, canvas, (metrics) => {
+        const store = useAppStore.getState();
+        store.setFpsData({
+          renderFps: store.fpsData.renderFps,
+          trackingFps: metrics.trackingFps,
+          latencyMs: metrics.latencyMs,
+        });
+      });
+    };
+
+    const tryPlay = async () => {
+      try {
+        video.muted = true;
+        await video.play();
+        startTracking();
+      } catch (err) {
+        console.warn('Initial video.play() deferred, waiting for loadeddata:', err);
+        video.onloadeddata = () => {
+          if (!isCancelled) {
+            video.play().then(startTracking).catch(console.error);
+          }
+        };
+      }
+    };
+
+    if (video.readyState >= 2) {
+      tryPlay();
+    } else {
+      video.onloadedmetadata = () => {
+        tryPlay();
+      };
+    }
+
+    return () => {
+      isCancelled = true;
+      handTracker.stop();
+    };
+  }, [cameraStatus, videoRef, canvasRef]);
+
   return (
     <div
       className="glass-panel tech-bracket"
@@ -23,7 +84,7 @@ export const WebcamOverlay: React.FC<{
         borderRadius: 8,
         overflow: 'hidden',
         width: isVisible ? (isWebcamPreviewOpen ? 220 : 44) : 0,
-        height: isVisible ? (isWebcamPreviewOpen ? 165 : 44) : 0,
+        height: isVisible ? (isWebcamPreviewOpen ? 170 : 44) : 0,
         opacity: isVisible ? 1 : 0,
         pointerEvents: isVisible ? 'auto' : 'none',
         transition: 'width 0.25s ease, height 0.25s ease, opacity 0.25s ease',
@@ -67,7 +128,7 @@ export const WebcamOverlay: React.FC<{
         style={{
           position: 'relative',
           width: 220,
-          height: 137,
+          height: 142,
           backgroundColor: '#000000',
           overflow: 'hidden',
         }}
@@ -92,6 +153,7 @@ export const WebcamOverlay: React.FC<{
             inset: 0,
             width: '100%',
             height: '100%',
+            objectFit: 'cover',
             transform: 'scaleX(-1)', // Mirrored skeleton overlay
             pointerEvents: 'none',
           }}

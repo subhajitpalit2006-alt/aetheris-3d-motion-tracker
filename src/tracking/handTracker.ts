@@ -100,15 +100,15 @@ class HandTracker {
     if ('requestVideoFrameCallback' in this.videoElement) {
       // Preferred: sync precisely with camera hardware frame arrival
       this.rVFCId = (this.videoElement as any).requestVideoFrameCallback(
-        (_now: DOMHighResTimeStamp, metadata: any) => {
-          this.processVideoFrame(metadata.presentationTime || performance.now());
+        () => {
+          this.processVideoFrame(performance.now());
           this.scheduleNextFrame();
         }
       );
     } else {
       // Fallback: requestAnimationFrame
-      this.animationFrameId = requestAnimationFrame((now) => {
-        this.processVideoFrame(now);
+      this.animationFrameId = requestAnimationFrame(() => {
+        this.processVideoFrame(performance.now());
         this.scheduleNextFrame();
       });
     }
