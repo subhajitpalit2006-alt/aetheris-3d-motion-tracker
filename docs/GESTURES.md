@@ -1,0 +1,62 @@
+# Gesture Recognition & Interaction Guide
+
+This document specifies the mathematical formulations, state machines, and tuned thresholds governing spatial hand interaction in **AETHERIS**.
+
+---
+
+## Scale Invariance Metric
+
+Raw pixel distances are distance-dependent. To ensure interactions work identically whether standing close to the camera or far away, all spatial thresholds are normalized by the **Hand Reference Scale**:
+
+$$\text{RefScale} = \|\mathbf{P}_{\text{wrist}} - \mathbf{P}_{\text{middle\_mcp}}\| = \sqrt{(x_0 - x_9)^2 + (y_0 - y_9)^2 + (z_0 - z_9)^2}$$
+
+Where landmark `0` is the wrist and landmark `9` is the middle finger metacarpophalangeal (MCP) joint.
+
+---
+
+## Tuned Thresholds & Parameters
+
+| Constant | Value | Description |
+|---|---|---|
+| `PINCH_START_THRESHOLD` | `0.38` | Ratio of $\|\mathbf{P}_4 - \mathbf{P}_8\| / \text{RefScale}$ to enter pinch state. |
+| `PINCH_RELEASE_THRESHOLD` | `0.52` | Ratio required to exit pinch state (Hysteresis gap prevents edge chatter). |
+| `FIST_THRESHOLD` | `0.42` | Maximum curl ratio of fingertips (8, 12, 16, 20) to MCPs for fist recognition. |
+| `POINT_EXTENSION_THRESHOLD` | `0.85` | Index fingertip extension ratio relative to palm. |
+| `POINT_OTHER_CURL_THRESHOLD` | `0.50` | Maximum extension ratio of middle, ring, pinky when pointing. |
+| `ATOM_HOVER_RADIUS` | `60 px` | Screen-space radius around an interactable to trigger hover highlight. |
+| `ATOM_HOVER_HYSTERESIS` | `1.35x` | Multiplier ($81\text{ px}$) before losing hover priority on a currently selected part. |
+| `MODEL_ENGAGEMENT_RADIUS` | `260 px` | Screen distance from hand center to model center required to activate fist rotation. |
+| `ENTER_FRAMES` | `3` | Consecutive frames a gesture must persist to transition state (~100 ms). |
+| `EXIT_FRAMES` | `3` | Consecutive frames a condition must break to transition to IDLE. |
+| `TRACKING_LOSS_GRACE_MS` | `350 ms` | Milliseconds to hold prior state across momentary landmark dropouts. |
+| `ROTATION_SENSITIVITY` | `2.4` | Yaw and pitch rotation multiplier per normalized screen delta. |
+| `ROTATION_INERTIA_DAMPING` | `0.90` | Per-frame velocity damping factor applied upon releasing a fist. |
+| `PITCH_CLAMP_MIN / MAX` | `±79.2°` | Prevents camera inversion / gimbal lock. |
+| `MIN_SCALE / MAX_SCALE` | `0.4x / 3.5x` | Bounds on two-hand pinch model scaling. |
+| `TWO_HAND_PINCH_COOLDOWN_MS` | `350 ms` | Single-hand gesture lockout period following two-hand scaling release. |
+| `ONE_EURO_MIN_CUTOFF` | `1.0 Hz` | Low-pass filter frequency at rest (eliminates static jitter). |
+| `ONE_EURO_BETA` | `0.007` | Velocity adaptation coefficient (zero lag during rapid movement). |
+
+---
+
+## State Machine Transition Table
+
+```mermaid
+stateDiagram-v2
+    [*] --> IDLE
+    IDLE --> HOVER: Pointing near interactable (<= 60px)
+    HOVER --> IDLE: Cursor moved away (> 81px)
+    IDLE --> FIST_ROTATE: Closed fist AND within model engagement zone (<= 260px)
+    FIST_ROTATE --> IDLE: Fist opened (fingers released)
+    HOVER --> PINCH_ACTIVE: Thumb-index distance < 0.38 (Grab Part)
+    IDLE --> PINCH_ACTIVE: Thumb-index distance < 0.38 (Grab Whole Model)
+    PINCH_ACTIVE --> IDLE: Thumb-index distance > 0.52 (Release + Trigger Spring)
+```
+
+---
+
+## Intentional Model Engagement for Fist Rotation
+To prevent inadvertent background spins when a user rests their hand or makes an unrelated hand movement away from the model, **fist rotation requires engagement**:
+- The screen distance between the hand center (landmark 9) and the model center must be $\le 260\text{ px}$ when the fist is formed.
+- If a fist is formed outside this zone, it is ignored (`IDLE`).
+- Once rotation begins, the user can continue rotating across the full screen until the fist is released.

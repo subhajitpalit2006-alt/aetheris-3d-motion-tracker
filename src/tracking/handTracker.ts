@@ -1,0 +1,252 @@
+import { FilesetResolver, HandLandmarker } from '@mediapipe/tasks-vision';
+import { landmarkStore, RawHandDetection } from './landmarkStore';
+import { Handedness, Landmark3D } from '../gestures/types';
+
+// Bones connectivity for rendering the MediaPipe hand skeleton
+export const HAND_CONNECTIONS = [
+  // Thumb
+  [0, 1], [1, 2], [2, 3], [3, 4],
+  // Index
+  [0, 5], [5, 6], [6, 7], [7, 8],
+  // Middle
+  [0, 9], [9, 10], [10, 11], [11, 12],
+  // Ring
+  [0, 13], [13, 14], [14, 15], [15, 16],
+  // Pinky
+  [0, 17], [17, 18], [18, 19], [19, 20],
+  // Palm base
+  [5, 9], [9, 13], [13, 17],
+];
+
+export interface TrackingMetrics {
+  trackingFps: number;
+  latencyMs: number;
+}
+
+type MetricsCallback = (metrics: TrackingMetrics) => void;
+
+class HandTracker {
+  private handLandmarker: HandLandmarker | null = null;
+  private isRunning = false;
+  private videoElement: HTMLVideoElement | null = null;
+  private canvasElement: HTMLCanvasElement | null = null;
+  private animationFrameId: number | null = null;
+  private rVFCId: number | null = null;
+
+  // Latency & FPS profiling
+  private frameCount = 0;
+  private fpsWindowStart = performance.now();
+  private currentTrackingFps = 0;
+  private currentLatencyMs = 0;
+  private onMetricsUpdate: MetricsCallback | null = null;
+
+  public async initialize(): Promise<void> {
+    if (this.handLandmarker) return;
+
+    // Load local WASM files from /public/wasm
+    const vision = await FilesetResolver.forVisionTasks('/wasm');
+
+    // Attempt GPU delegate with automatic CPU fallback
+    try {
+      this.handLandmarker = await HandLandmarker.createFromOptions(vision, {
+        baseOptions: {
+          modelAssetPath: '/models/hand_landmarker.task',
+          delegate: 'GPU',
+        },
+        runningMode: 'VIDEO',
+        numHands: 2,
+        minHandDetectionConfidence: 0.5,
+        minHandPresenceConfidence: 0.5,
+        minTrackingConfidence: 0.5,
+      });
+      console.log('MediaPipe HandLandmarker initialized with GPU delegate');
+    } catch (gpuError) {
+      console.warn('GPU delegate failed, falling back to CPU:', gpuError);
+      this.handLandmarker = await HandLandmarker.createFromOptions(vision, {
+        baseOptions: {
+          modelAssetPath: '/models/hand_landmarker.task',
+          delegate: 'CPU',
+        },
+        runningMode: 'VIDEO',
+        numHands: 2,
+        minHandDetectionConfidence: 0.5,
+        minHandPresenceConfidence: 0.5,
+        minTrackingConfidence: 0.5,
+      });
+      console.log('MediaPipe HandLandmarker initialized with CPU delegate fallback');
+    }
+  }
+
+  public start(
+    video: HTMLVideoElement,
+    canvas: HTMLCanvasElement,
+    onMetrics?: MetricsCallback
+  ): void {
+    if (this.isRunning) return;
+    this.videoElement = video;
+    this.canvasElement = canvas;
+    this.onMetricsUpdate = onMetrics || null;
+    this.isRunning = true;
+    this.fpsWindowStart = performance.now();
+    this.frameCount = 0;
+
+    this.scheduleNextFrame();
+  }
+
+  private scheduleNextFrame(): void {
+    if (!this.isRunning || !this.videoElement) return;
+
+    if ('requestVideoFrameCallback' in this.videoElement) {
+      // Preferred: sync precisely with camera hardware frame arrival
+      this.rVFCId = (this.videoElement as any).requestVideoFrameCallback(
+        (_now: DOMHighResTimeStamp, metadata: any) => {
+          this.processVideoFrame(metadata.presentationTime || performance.now());
+          this.scheduleNextFrame();
+        }
+      );
+    } else {
+      // Fallback: requestAnimationFrame
+      this.animationFrameId = requestAnimationFrame((now) => {
+        this.processVideoFrame(now);
+        this.scheduleNextFrame();
+      });
+    }
+  }
+
+  private processVideoFrame(timestamp: number): void {
+    if (!this.isRunning || !this.videoElement || !this.handLandmarker) return;
+
+    // Ensure video has active dimensions
+    if (this.videoElement.videoWidth === 0 || this.videoElement.videoHeight === 0) {
+      return;
+    }
+
+    const startTime = performance.now();
+
+    try {
+      const results = this.handLandmarker.detectForVideo(this.videoElement, timestamp);
+
+      this.currentLatencyMs = Math.round(performance.now() - startTime);
+
+      // Measure tracking FPS
+      this.frameCount++;
+      const now = performance.now();
+      const elapsed = now - this.fpsWindowStart;
+      if (elapsed >= 500) {
+        this.currentTrackingFps = Math.round((this.frameCount * 1000) / elapsed);
+        this.frameCount = 0;
+        this.fpsWindowStart = now;
+
+        if (this.onMetricsUpdate) {
+          this.onMetricsUpdate({
+            trackingFps: this.currentTrackingFps,
+            latencyMs: this.currentLatencyMs,
+          });
+        }
+      }
+
+      // Convert and send detections to landmarkStore
+      const detections: RawHandDetection[] = [];
+
+      if (results.landmarks && results.landmarks.length > 0) {
+        for (let i = 0; i < results.landmarks.length; i++) {
+          const rawLandmarks = results.landmarks[i];
+          const handednessCategory = results.handednesses?.[i]?.[0];
+          const handedness: Handedness = handednessCategory?.categoryName === 'Left' ? 'Left' : 'Right';
+          const score = handednessCategory?.score ?? 0.8;
+
+          detections.push({
+            handedness,
+            landmarks: rawLandmarks as Landmark3D[],
+            confidence: score,
+          });
+        }
+      }
+
+      landmarkStore.updateDetections(detections, timestamp);
+
+      // Render 2D skeleton overlay on preview canvas
+      if (this.canvasElement) {
+        this.drawSkeletonOverlay(detections);
+      }
+    } catch (err) {
+      console.warn('Error during frame detection:', err);
+    }
+  }
+
+  /**
+   * Draws tracked skeleton and fingertips over mirrored preview canvas.
+   */
+  private drawSkeletonOverlay(detections: RawHandDetection[]): void {
+    const canvas = this.canvasElement;
+    if (!canvas || !this.videoElement) return;
+
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    // Match canvas buffer size with video element
+    if (canvas.width !== this.videoElement.videoWidth || canvas.height !== this.videoElement.videoHeight) {
+      canvas.width = this.videoElement.videoWidth || 320;
+      canvas.height = this.videoElement.videoHeight || 240;
+    }
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    const w = canvas.width;
+    const h = canvas.height;
+
+    for (let d = 0; d < detections.length; d++) {
+      const landmarks = detections[d].landmarks;
+      if (!landmarks || landmarks.length < 21) continue;
+
+      // Draw bones
+      ctx.strokeStyle = '#00f0ff';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      for (const [i, j] of HAND_CONNECTIONS) {
+        const p1 = landmarks[i];
+        const p2 = landmarks[j];
+        ctx.moveTo(p1.x * w, p1.y * h);
+        ctx.lineTo(p2.x * w, p2.y * h);
+      }
+      ctx.stroke();
+
+      // Draw joints
+      for (let i = 0; i < 21; i++) {
+        const p = landmarks[i];
+        const isFingertip = i === 4 || i === 8 || i === 12 || i === 16 || i === 20;
+
+        ctx.beginPath();
+        ctx.arc(p.x * w, p.y * h, isFingertip ? 4.5 : 2.5, 0, 2 * Math.PI);
+        ctx.fillStyle = isFingertip ? '#38bdf8' : '#ffffff';
+        ctx.fill();
+        ctx.strokeStyle = '#00f0ff';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+    }
+  }
+
+  public stop(): void {
+    this.isRunning = false;
+    if (this.videoElement && this.rVFCId !== null && 'cancelVideoFrameCallback' in this.videoElement) {
+      (this.videoElement as any).cancelVideoFrameCallback(this.rVFCId);
+      this.rVFCId = null;
+    }
+    if (this.animationFrameId !== null) {
+      cancelAnimationFrame(this.animationFrameId);
+      this.animationFrameId = null;
+    }
+    landmarkStore.reset();
+  }
+
+  public destroy(): void {
+    this.stop();
+    if (this.handLandmarker) {
+      this.handLandmarker.close();
+      this.handLandmarker = null;
+    }
+  }
+}
+
+export const handTracker = new HandTracker();
