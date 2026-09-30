@@ -28,7 +28,17 @@ export const CameraGate: React.FC<{
       // Link stream to DOM video element
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
-        await videoRef.current.play();
+        await new Promise<void>((resolve) => {
+          const vid = videoRef.current;
+          if (!vid) return resolve();
+
+          if (vid.readyState >= 2) {
+            resolve();
+          } else {
+            vid.onloadeddata = () => resolve();
+          }
+          vid.play().then(() => resolve()).catch(console.error);
+        });
       }
 
       setCameraStatus('granted');

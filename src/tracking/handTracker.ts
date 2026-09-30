@@ -39,6 +39,7 @@ class HandTracker {
   private currentTrackingFps = 0;
   private currentLatencyMs = 0;
   private onMetricsUpdate: MetricsCallback | null = null;
+  private lastProcessedTimestamp = 0;
 
   public async initialize(): Promise<void> {
     if (this.handLandmarker) return;
@@ -122,9 +123,14 @@ class HandTracker {
     }
 
     const startTime = performance.now();
+    let safeTimestamp = timestamp;
+    if (safeTimestamp <= this.lastProcessedTimestamp) {
+      safeTimestamp = this.lastProcessedTimestamp + 1;
+    }
+    this.lastProcessedTimestamp = safeTimestamp;
 
     try {
-      const results = this.handLandmarker.detectForVideo(this.videoElement, timestamp);
+      const results = this.handLandmarker.detectForVideo(this.videoElement, safeTimestamp);
 
       this.currentLatencyMs = Math.round(performance.now() - startTime);
 

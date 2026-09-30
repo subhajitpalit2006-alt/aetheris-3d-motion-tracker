@@ -10,7 +10,7 @@ export const WebcamOverlay: React.FC<{
   const setWebcamPreviewOpen = useAppStore((state) => state.setWebcamPreviewOpen);
   const cameraStatus = useAppStore((state) => state.cameraStatus);
 
-  if (cameraStatus !== 'granted') return null;
+  const isVisible = cameraStatus === 'granted';
 
   return (
     <div
@@ -22,9 +22,11 @@ export const WebcamOverlay: React.FC<{
         zIndex: 25,
         borderRadius: 8,
         overflow: 'hidden',
-        width: isWebcamPreviewOpen ? 220 : 44,
-        height: isWebcamPreviewOpen ? 165 : 44,
-        transition: 'width 0.25s ease, height 0.25s ease',
+        width: isVisible ? (isWebcamPreviewOpen ? 220 : 44) : 0,
+        height: isVisible ? (isWebcamPreviewOpen ? 165 : 44) : 0,
+        opacity: isVisible ? 1 : 0,
+        pointerEvents: isVisible ? 'auto' : 'none',
+        transition: 'width 0.25s ease, height 0.25s ease, opacity 0.25s ease',
         display: 'flex',
         flexDirection: 'column',
       }}
@@ -39,6 +41,7 @@ export const WebcamOverlay: React.FC<{
           alignItems: 'center',
           justifyContent: 'space-between',
           borderBottom: isWebcamPreviewOpen ? '1px solid rgba(0, 240, 255, 0.15)' : 'none',
+          flexShrink: 0,
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -63,9 +66,10 @@ export const WebcamOverlay: React.FC<{
       <div
         style={{
           position: 'relative',
-          flex: 1,
-          display: isWebcamPreviewOpen ? 'block' : 'none',
+          width: 220,
+          height: 137,
           backgroundColor: '#000000',
+          overflow: 'hidden',
         }}
       >
         <video
@@ -75,6 +79,7 @@ export const WebcamOverlay: React.FC<{
             height: '100%',
             objectFit: 'cover',
             transform: 'scaleX(-1)', // Mirrored display
+            display: 'block',
           }}
           playsInline
           muted
