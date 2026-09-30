@@ -12,7 +12,8 @@ export const GlowRing: React.FC = () => {
 
     const hoveredId = interactionEngine.hoveredId;
     const grabbedId = interactionEngine.grabbedId;
-    const activeId = grabbedId || hoveredId;
+    const lockedId = interactionEngine.lockedId;
+    const activeId = grabbedId || lockedId || hoveredId;
 
     if (!activeId || activeId === 'MODEL_BODY') {
       meshRef.current.visible = false;
@@ -37,7 +38,13 @@ export const GlowRing: React.FC = () => {
 
     const mat = meshRef.current.material as THREE.MeshBasicMaterial;
     if (mat) {
-      mat.color.set(grabbedId ? '#ffaa00' : '#00f0ff');
+      if (grabbedId) {
+        mat.color.set('#ffaa00'); // Amber for grab
+      } else if (lockedId === activeId) {
+        mat.color.set('#10b981'); // Emerald green for locked particle
+      } else {
+        mat.color.set('#00f0ff'); // Cyan for hover
+      }
     }
   });
 

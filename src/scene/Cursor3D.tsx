@@ -28,6 +28,7 @@ export const Cursor3D: React.FC = () => {
 
     const hovered = interactionEngine.hoveredId !== null;
     const grabbed = interactionEngine.grabbedId !== null;
+    const locked = interactionEngine.lockedId !== null;
     const isScaling = interactionEngine.isScaling;
 
     const elapsed = state.clock.getElapsedTime();
@@ -40,6 +41,8 @@ export const Cursor3D: React.FC = () => {
           ringMat.color.set('#a855f7'); // Purple for two-hand scale
         } else if (grabbed) {
           ringMat.color.set('#ffaa00'); // Amber for grab
+        } else if (locked) {
+          ringMat.color.set('#10b981'); // Emerald green for locked particle
         } else if (hovered) {
           ringMat.color.set('#ffffff'); // White for hover
         } else {

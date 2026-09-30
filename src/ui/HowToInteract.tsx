@@ -10,24 +10,24 @@ export const HowToInteract: React.FC = () => {
 
   const gestures = [
     {
-      title: 'POINT & HOVER',
-      icon: <Hand size={20} color="#00f0ff" />,
-      desc: 'Extend your index finger. Move your hand to guide the 3D cursor; bring it close to any atom, nucleus, or electron to target it.',
+      title: 'POINT TO LOCK & INSPECT',
+      icon: <Hand size={20} color="#10b981" />,
+      desc: 'Extend your index finger. Aim at any electron or the nucleus to LOCK selection and open its full educational data panel. Point at empty space to release the lock.',
     },
     {
-      title: 'PINCH & DRAG',
+      title: 'PINCH TO DRAG PARTICLE',
       icon: <Sparkles size={20} color="#ffaa00" />,
-      desc: 'Pinch thumb and index finger together. Pinching a particle grabs and pulls it; pinching open space moves the entire model.',
+      desc: 'Pinch thumb and index together to grab the locked particle. Drag electrons away from their shell and watch them spring back to orbit on release; grab the nucleus to translate the atom.',
     },
     {
-      title: 'FIST ROTATION',
-      icon: <Rotate3d size={20} color="#38bdf8" />,
-      desc: 'Close your hand into a fist near the model. Move your hand to rotate along yaw and pitch with smooth inertial damping.',
+      title: 'CLOSED FIST ROTATION',
+      icon: <Rotate3d size={20} color="#00f0ff" />,
+      desc: 'Clench your hand into a fist. Move your hand to spin and tilt the 3D model in full 3D space with zero translation. Release to glide with realistic rotational inertia.',
     },
     {
       title: 'TWO-HAND SCALE',
       icon: <Maximize2 size={20} color="#c084fc" />,
-      desc: 'Pinch with both hands simultaneously. Move your hands apart to expand/zoom in, or together to contract/zoom out.',
+      desc: 'Pinch with both hands simultaneously. Move your hands apart to expand/zoom in, or closer together to contract/zoom out.',
     },
   ];
 

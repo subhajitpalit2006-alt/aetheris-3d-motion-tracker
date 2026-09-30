@@ -32,6 +32,7 @@ class InteractionEngine {
   // Registry of current model interactables
   private interactables: ModelInteractable[] = [];
   private hoveredInteractableId: string | null = null;
+  private lockedInteractableId: string | null = null;
   private grabbedInteractableId: string | null = null;
   private readonly _grabOffset = new THREE.Vector3();
   private readonly _lastHandPos = new THREE.Vector3();
@@ -65,6 +66,14 @@ class InteractionEngine {
     return this.hoveredInteractableId;
   }
 
+  public get lockedId(): string | null {
+    return this.lockedInteractableId;
+  }
+
+  public setLockedId(id: string | null): void {
+    this.lockedInteractableId = id;
+  }
+
   public get grabbedId(): string | null {
     return this.grabbedInteractableId;
   }
@@ -77,6 +86,9 @@ class InteractionEngine {
     this.interactables = list;
     this.hoveredInteractableId = null;
     this.grabbedInteractableId = null;
+    if (this.lockedInteractableId && !list.some((item) => item.id === this.lockedInteractableId)) {
+      this.lockedInteractableId = null;
+    }
   }
 
   public getInteractableById(id: string): ModelInteractable | undefined {
@@ -165,9 +177,25 @@ class InteractionEngine {
     const pose0 = isHand0Valid ? classifyHandPose(hand0.smoothedLandmarks, this.sm0.isPinching) : null;
     const pose1 = isHand1Valid ? classifyHandPose(hand1.smoothedLandmarks, this.sm1.isPinching) : null;
 
+    // Pointing Lock: Aiming directly at any particle locks it and displays educational info panel
+    if (isHand0Valid && pose0?.pose === 'POINT') {
+      if (this.hoveredInteractableId) {
+        if (this.lockedInteractableId !== this.hoveredInteractableId) {
+          this.lockedInteractableId = this.hoveredInteractableId;
+          const target = this.getInteractableById(this.lockedInteractableId);
+          if (target) {
+            useAppStore.getState().setSelectedPartInfo(target.info);
+          }
+        }
+      } else if (hitTest.distance > GESTURE_CONFIG.OBJECT_SELECTION_RADIUS * 2.5) {
+        // Pointing into empty space releases the lock
+        this.lockedInteractableId = null;
+      }
+    }
+
     const state0 = this.sm0.update({
       pose: pose0?.pose ?? 'IDLE',
-      isHoveringInteractable: this.hoveredInteractableId !== null,
+      isHoveringInteractable: this.hoveredInteractableId !== null || this.lockedInteractableId !== null,
       isEngagedWithModel: hand0.isEngagedWithModel,
       timestamp,
       isTrackingValid: isHand0Valid,
@@ -214,42 +242,43 @@ class InteractionEngine {
     } else {
       // SINGLE-HAND INTERACTION (Primary Hand 0)
       if (state0 === 'PINCH_ACTIVE') {
-        // Pinch Active: Grab target or translate model
+        // Pinch Active: Grab targeted particle (electron or nucleus)
         this._rotVelocityX = 0;
         this._rotVelocityY = 0;
 
+        const candidateTargetId = this.lockedInteractableId || this.hoveredInteractableId;
+
         if (!this.grabbedInteractableId) {
-          // Initial grab transition
-          if (this.hoveredInteractableId) {
-            this.grabbedInteractableId = this.hoveredInteractableId;
+          if (candidateTargetId) {
+            this.grabbedInteractableId = candidateTargetId;
             const target = this.getInteractableById(this.grabbedInteractableId);
             if (target) {
               this._grabOffset.subVectors(target.worldPosition, this._cursorWorldPos);
               useAppStore.getState().setSelectedPartInfo(target.info);
             }
-          } else {
-            // Pinch on empty space / body -> Grab entire model!
-            this.grabbedInteractableId = 'MODEL_BODY';
-            this._grabOffset.subVectors(this._modelPosition, this._cursorWorldPos);
+            this._lastHandPos.copy(this._cursorWorldPos);
           }
-          this._lastHandPos.copy(this._cursorWorldPos);
         }
 
-        // Apply drag
-        const worldDelta = new THREE.Vector3().subVectors(this._cursorWorldPos, this._lastHandPos);
-        this._lastHandPos.copy(this._cursorWorldPos);
+        if (this.grabbedInteractableId) {
+          // Apply drag to the specifically grabbed particle
+          const worldDelta = new THREE.Vector3().subVectors(this._cursorWorldPos, this._lastHandPos);
+          this._lastHandPos.copy(this._cursorWorldPos);
 
-        if (this.grabbedInteractableId === 'MODEL_BODY' || this.grabbedInteractableId === 'nucleus') {
-          // Move whole model
-          this._modelPosition.add(worldDelta);
-          statusString = 'PINCH: MOVING MODEL';
-        } else {
-          // Move specific subatomic part (electron)
-          const target = this.getInteractableById(this.grabbedInteractableId);
-          if (target && target.onDrag) {
-            target.onDrag(worldDelta);
-            statusString = `PINCH: DRAGGING ${target.info.title.toUpperCase()}`;
+          if (this.grabbedInteractableId === 'nucleus') {
+            // Move whole model when nucleus is grabbed
+            this._modelPosition.add(worldDelta);
+            statusString = 'PINCH: MOVING ATOM NUCLEUS';
+          } else {
+            // Move specific subatomic part (electron)
+            const target = this.getInteractableById(this.grabbedInteractableId);
+            if (target && target.onDrag) {
+              target.onDrag(worldDelta);
+              statusString = `PINCH: DRAGGING ${target.info.title.toUpperCase()}`;
+            }
           }
+        } else {
+          statusString = 'PINCH: POINT AT AN ELECTRON OR NUCLEUS FIRST TO GRAB';
         }
       } else {
         // Released pinch
@@ -261,8 +290,7 @@ class InteractionEngine {
           this.grabbedInteractableId = null;
         }
 
-        // Check for FIST rotation
-        // Check for FIST rotation
+        // Check for FIST rotation (CLOSED FIST ONLY ROTATES - ZERO TRANSLATION)
         if (state0 === 'FIST_ROTATE') {
           // Track fist movement using the solid knuckle center (middle MCP landmark 9)
           const fistScreen = projectNormalizedToScreen(
@@ -326,13 +354,21 @@ class InteractionEngine {
             this._rotVelocityY = 0;
           }
 
-          if (state0 === 'HOVER' && this.hoveredInteractableId) {
+          if (this.lockedInteractableId) {
+            const item = this.getInteractableById(this.lockedInteractableId);
+            const title = item ? item.info.title.toUpperCase() : 'PART';
+            if (this.lockedInteractableId === 'nucleus') {
+              statusString = `LOCKED: ${title} // PINCH TO MOVE ATOM • FIST TO ROTATE`;
+            } else {
+              statusString = `LOCKED: ${title} // PINCH TO DRAG • FIST TO ROTATE`;
+            }
+          } else if (state0 === 'HOVER' && this.hoveredInteractableId) {
             const item = this.getInteractableById(this.hoveredInteractableId);
-            statusString = `HOVERING: ${item ? item.info.title.toUpperCase() : 'PART'} // PINCH TO DRAG`;
+            statusString = `HOVERING: ${item ? item.info.title.toUpperCase() : 'PART'} // POINT TO LOCK`;
           } else if (pose0?.pose === 'POINT') {
-            statusString = 'POINTING: MOVE CURSOR OVER AN ATOM OR ELECTRON';
+            statusString = 'POINTING: MOVE CURSOR OVER AN ATOM OR ELECTRON TO LOCK';
           } else if (state0 === 'IDLE' && isHand0Valid) {
-            statusString = 'HAND DETECTED // POINT, PINCH, OR MAKE A FIST';
+            statusString = 'HAND DETECTED // POINT TO LOCK • FIST TO ROTATE';
           } else if (!isHand0Valid && !isHand1Valid) {
             statusString = 'RAISE HAND IN FRONT OF WEBCAM TO INTERACT';
           }
