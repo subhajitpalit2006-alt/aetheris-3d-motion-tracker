@@ -262,20 +262,34 @@ class InteractionEngine {
         }
 
         // Check for FIST rotation
+        // Check for FIST rotation
         if (state0 === 'FIST_ROTATE') {
-          // Fist rotate: delta screen movement -> yaw & pitch
-          const currentScreenX = this._cursorScreenPos.x;
-          const currentScreenY = this._cursorScreenPos.y;
+          // Track fist movement using the solid knuckle center (middle MCP landmark 9)
+          const fistScreen = projectNormalizedToScreen(
+            hand0.smoothedLandmarks[9].x,
+            hand0.smoothedLandmarks[9].y,
+            screenWidth,
+            screenHeight,
+            true
+          );
+          const currentScreenX = fistScreen.x;
+          const currentScreenY = fistScreen.y;
 
           if (this._lastScreenPos.x !== 0 || this._lastScreenPos.y !== 0) {
             const dx = (currentScreenX - this._lastScreenPos.x) / screenWidth;
             const dy = (currentScreenY - this._lastScreenPos.y) / screenHeight;
 
-            this._rotVelocityY = dx * GESTURE_CONFIG.ROTATION_SENSITIVITY * 10;
-            this._rotVelocityX = dy * GESTURE_CONFIG.ROTATION_SENSITIVITY * 10;
+            // Direct rotation response: hand motion maps directly to 3D yaw and pitch
+            const angleDeltaY = dx * GESTURE_CONFIG.ROTATION_SENSITIVITY * Math.PI * 2;
+            const angleDeltaX = dy * GESTURE_CONFIG.ROTATION_SENSITIVITY * Math.PI * 2;
 
-            this._modelEuler.y += this._rotVelocityY * delta;
-            this._modelEuler.x += this._rotVelocityX * delta;
+            this._modelEuler.y += angleDeltaY;
+            this._modelEuler.x += angleDeltaX;
+
+            // Store angular velocity for smooth inertia coasting upon release
+            const safeDelta = Math.max(delta, 0.001);
+            this._rotVelocityY = angleDeltaY / safeDelta;
+            this._rotVelocityX = angleDeltaX / safeDelta;
 
             // Clamp pitch to prevent gimbal flip
             this._modelEuler.x = Math.max(
@@ -288,13 +302,13 @@ class InteractionEngine {
 
           this._lastScreenPos.x = currentScreenX;
           this._lastScreenPos.y = currentScreenY;
-          statusString = 'FIST: ROTATING MODEL';
+          statusString = 'FIST: ROTATING 3D MODEL';
         } else {
           this._lastScreenPos.x = 0;
           this._lastScreenPos.y = 0;
 
           // Apply rotational inertia decay
-          if (Math.abs(this._rotVelocityX) > 0.001 || Math.abs(this._rotVelocityY) > 0.001) {
+          if (Math.abs(this._rotVelocityX) > 0.05 || Math.abs(this._rotVelocityY) > 0.05) {
             this._rotVelocityX *= GESTURE_CONFIG.ROTATION_INERTIA_DAMPING;
             this._rotVelocityY *= GESTURE_CONFIG.ROTATION_INERTIA_DAMPING;
 
@@ -307,15 +321,20 @@ class InteractionEngine {
             );
 
             this._modelQuaternion.setFromEuler(this._modelEuler);
+          } else {
+            this._rotVelocityX = 0;
+            this._rotVelocityY = 0;
           }
 
           if (state0 === 'HOVER' && this.hoveredInteractableId) {
             const item = this.getInteractableById(this.hoveredInteractableId);
-            statusString = `POINTING: HOVERING ${item ? item.info.title.toUpperCase() : 'ATOM PART'}`;
+            statusString = `HOVERING: ${item ? item.info.title.toUpperCase() : 'PART'} // PINCH TO DRAG`;
+          } else if (pose0?.pose === 'POINT') {
+            statusString = 'POINTING: MOVE CURSOR OVER AN ATOM OR ELECTRON';
           } else if (state0 === 'IDLE' && isHand0Valid) {
-            statusString = 'TRACKING: HAND READY';
+            statusString = 'HAND DETECTED // POINT, PINCH, OR MAKE A FIST';
           } else if (!isHand0Valid && !isHand1Valid) {
-            statusString = 'STAND IN FRONT OF WEBCAM';
+            statusString = 'RAISE HAND IN FRONT OF WEBCAM TO INTERACT';
           }
         }
       }

@@ -11,6 +11,7 @@ export const WebcamOverlay: React.FC<{
   const isWebcamPreviewOpen = useAppStore((state) => state.isWebcamPreviewOpen);
   const setWebcamPreviewOpen = useAppStore((state) => state.setWebcamPreviewOpen);
   const cameraStatus = useAppStore((state) => state.cameraStatus);
+  const activeGestureLabel = useAppStore((state) => state.activeGestureLabel);
 
   const isVisible = cameraStatus === 'granted';
 
@@ -158,6 +159,31 @@ export const WebcamOverlay: React.FC<{
             pointerEvents: 'none',
           }}
         />
+
+        {/* Visual prompt when hands are not yet in frame */}
+        {activeGestureLabel.includes('RAISE HAND') && (
+          <div
+            style={{
+              position: 'absolute',
+              bottom: 8,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              background: 'rgba(5, 8, 17, 0.8)',
+              border: '1px solid rgba(0, 240, 255, 0.4)',
+              color: '#00f0ff',
+              padding: '2px 8px',
+              borderRadius: 12,
+              fontSize: 10,
+              fontWeight: 600,
+              letterSpacing: '0.04em',
+              pointerEvents: 'none',
+              whiteSpace: 'nowrap',
+              boxShadow: '0 2px 8px rgba(0,0,0,0.5)',
+            }}
+          >
+            ✋ Raise hand to track
+          </div>
+        )}
       </div>
     </div>
   );

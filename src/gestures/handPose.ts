@@ -34,13 +34,12 @@ export function classifyHandPose(
   const ringExtended = isFingerExtended(16, 13, landmarks, refScale);
   const pinkyExtended = isFingerExtended(20, 17, landmarks, refScale);
 
-  // 1. FIST evaluation (all 4 fingers curled into palm)
+  // 1. FIST evaluation (fingers curled into palm)
   const isFist =
     fistCurlRatio < GESTURE_CONFIG.FIST_THRESHOLD &&
     !indexExtended &&
     !middleExtended &&
-    !ringExtended &&
-    !pinkyExtended;
+    (!ringExtended || !pinkyExtended);
 
   if (isFist) {
     return {
@@ -70,25 +69,7 @@ export function classifyHandPose(
     };
   }
 
-  // 3. POINT evaluation (index extended, middle, ring, pinky curled)
-  const isPoint =
-    indexExtended &&
-    !middleExtended &&
-    !ringExtended &&
-    !pinkyExtended;
-
-  if (isPoint) {
-    return {
-      pose: 'POINT',
-      referenceScale: refScale,
-      pinchRatio,
-      fistCurlRatio,
-      isIndexExtended: true,
-      confidence: 0.92,
-    };
-  }
-
-  // 4. OPEN_PALM evaluation (all fingers extended)
+  // 3. OPEN_PALM evaluation (all fingers extended)
   const isOpenPalm =
     indexExtended &&
     middleExtended &&
@@ -103,6 +84,23 @@ export function classifyHandPose(
       fistCurlRatio,
       isIndexExtended: true,
       confidence: 0.88,
+    };
+  }
+
+  // 4. POINT evaluation (index extended, middle curled)
+  const isPoint =
+    indexExtended &&
+    !middleExtended &&
+    (!ringExtended || !pinkyExtended);
+
+  if (isPoint) {
+    return {
+      pose: 'POINT',
+      referenceScale: refScale,
+      pinchRatio,
+      fistCurlRatio,
+      isIndexExtended: true,
+      confidence: 0.92,
     };
   }
 

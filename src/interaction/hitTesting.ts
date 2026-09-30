@@ -67,7 +67,7 @@ export function hitTestInteractables(
 export function isHandEngagedWithModel(
   handScreenPos: { x: number; y: number },
   modelScreenPos: { x: number; y: number },
-  engagementRadius = GESTURE_CONFIG.MODEL_ENGAGEMENT_RADIUS
+  engagementRadius: number = GESTURE_CONFIG.MODEL_ENGAGEMENT_RADIUS
 ): boolean {
   const d = distance2D(handScreenPos.x, handScreenPos.y, modelScreenPos.x, modelScreenPos.y);
   return d <= engagementRadius;

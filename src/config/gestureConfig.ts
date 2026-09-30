@@ -10,11 +10,11 @@ export const GESTURE_CONFIG = {
   REF_MIDDLE_MCP_INDEX: 9,
 
   // Pinch Detection & Hysteresis (Ratio: Distance(ThumbTip, IndexTip) / RefScale)
-  PINCH_START_THRESHOLD: 0.38,
-  PINCH_RELEASE_THRESHOLD: 0.52,
+  PINCH_START_THRESHOLD: 0.40,
+  PINCH_RELEASE_THRESHOLD: 0.55,
 
   // Fist Detection (Max curl ratio of fingertips 8, 12, 16, 20 to palm/wrist)
-  FIST_THRESHOLD: 0.42,
+  FIST_THRESHOLD: 0.48,
 
   // Pointing Detection
   POINT_EXTENSION_THRESHOLD: 0.85,
@@ -29,9 +29,8 @@ export const GESTURE_CONFIG = {
   ATOM_HOVER_HYSTERESIS: 1.35, // Distance multiplier before dropping active hover
 
   // Model Engagement Boundary for Fist Rotation:
-  // A closed fist only rotates the model when the hand/cursor is within this screen distance
-  // of the model center when the fist is formed. This prevents accidental background spins.
-  MODEL_ENGAGEMENT_RADIUS: 260,
+  // Generous interactive envelope covering model and electron shells (650px)
+  MODEL_ENGAGEMENT_RADIUS: 650,
 
   // Temporal Debouncing & Grace Period
   ENTER_FRAMES: 3,       // Consecutive frames required to enter a gesture state
