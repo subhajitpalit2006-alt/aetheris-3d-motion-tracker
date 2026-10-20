@@ -48,7 +48,7 @@ class HandTracker {
     const vision = await FilesetResolver.forVisionTasks('/wasm');
 
     // Attempt GPU delegate with automatic CPU fallback
-    // Lower confidence threshold (0.22) ensures simultaneous 2-hand detection stability
+    // Confidence threshold (0.20) guarantees simultaneous 2-hand detection continuity
     try {
       this.handLandmarker = await HandLandmarker.createFromOptions(vision, {
         baseOptions: {
@@ -57,9 +57,9 @@ class HandTracker {
         },
         runningMode: 'VIDEO',
         numHands: 2,
-        minHandDetectionConfidence: 0.22,
-        minHandPresenceConfidence: 0.22,
-        minTrackingConfidence: 0.22,
+        minHandDetectionConfidence: 0.20,
+        minHandPresenceConfidence: 0.20,
+        minTrackingConfidence: 0.20,
       });
       console.log('MediaPipe HandLandmarker initialized with GPU delegate');
     } catch (gpuError) {
@@ -71,9 +71,9 @@ class HandTracker {
         },
         runningMode: 'VIDEO',
         numHands: 2,
-        minHandDetectionConfidence: 0.22,
-        minHandPresenceConfidence: 0.22,
-        minTrackingConfidence: 0.22,
+        minHandDetectionConfidence: 0.20,
+        minHandPresenceConfidence: 0.20,
+        minTrackingConfidence: 0.20,
       });
       console.log('MediaPipe HandLandmarker initialized with CPU delegate fallback');
     }
@@ -183,6 +183,7 @@ class HandTracker {
 
   /**
    * Draws tracked skeleton and fingertips over mirrored preview canvas.
+   * Color-codes Hand 1 (Cyan) and Hand 2 (Magenta) for immediate visual confirmation of dual-tracking.
    */
   private drawSkeletonOverlay(detections: RawHandDetection[]): void {
     const canvas = this.canvasElement;
@@ -206,8 +207,11 @@ class HandTracker {
       const landmarks = detections[d].landmarks;
       if (!landmarks || landmarks.length < 21) continue;
 
+      const handColor = d === 0 ? '#00f0ff' : '#e879f9'; // Cyan for Hand 0, Magenta for Hand 1
+      const jointColor = d === 0 ? '#38bdf8' : '#f472b6';
+
       // Draw bones
-      ctx.strokeStyle = '#00f0ff';
+      ctx.strokeStyle = handColor;
       ctx.lineWidth = 2.5;
       ctx.beginPath();
       for (const [i, j] of HAND_CONNECTIONS) {
@@ -225,12 +229,18 @@ class HandTracker {
 
         ctx.beginPath();
         ctx.arc(p.x * w, p.y * h, isFingertip ? 4.5 : 2.5, 0, 2 * Math.PI);
-        ctx.fillStyle = isFingertip ? '#38bdf8' : '#ffffff';
+        ctx.fillStyle = isFingertip ? jointColor : '#ffffff';
         ctx.fill();
-        ctx.strokeStyle = '#00f0ff';
+        ctx.strokeStyle = handColor;
         ctx.lineWidth = 1;
         ctx.stroke();
       }
+
+      // Draw hand identity badge
+      const wrist = landmarks[0];
+      ctx.fillStyle = handColor;
+      ctx.font = 'bold 11px system-ui, sans-serif';
+      ctx.fillText(d === 0 ? 'HAND 1' : 'HAND 2', wrist.x * w - 18, wrist.y * h + 18);
     }
   }
 

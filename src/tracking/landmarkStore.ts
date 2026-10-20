@@ -60,16 +60,16 @@ class LandmarkStore {
 
   /**
    * Helper to compute matching cost between a raw detection and a hand slot.
-   * Lower cost = better continuity match.
+   * Prioritizes spatial proximity between frames over fickle handedness labels.
    */
   private computeMatchCost(det: RawHandDetection, hand: HandTrackingData, timestamp: number): number {
     const isSlotWarm = hand.lastActiveTimestamp > 0 && timestamp - hand.lastActiveTimestamp < 1500;
     if (!isSlotWarm) {
-      // Cold slot: rely on handedness preference
-      return det.handedness === hand.handedness ? 0.05 : 0.35;
+      // Cold slot: match by handedness (Slot 0 = Right, Slot 1 = Left)
+      return det.handedness === hand.handedness ? 0 : 0.5;
     }
 
-    // Warm slot: calculate spatial distance squared on wrist (0) and middle MCP (9)
+    // Warm slot: spatial distance squared on wrist (0) and middle MCP (9)
     const dWrist =
       Math.pow(det.landmarks[0].x - hand.smoothedLandmarks[0].x, 2) +
       Math.pow(det.landmarks[0].y - hand.smoothedLandmarks[0].y, 2) +
@@ -80,7 +80,8 @@ class LandmarkStore {
       Math.pow(det.landmarks[9].y - hand.smoothedLandmarks[9].y, 2) +
       Math.pow(det.landmarks[9].z - hand.smoothedLandmarks[9].z, 2);
 
-    const handednessPenalty = det.handedness === hand.handedness ? 0 : 0.20;
+    // Keep handedness penalty tiny (0.02) so it never overrides physical spatial continuity
+    const handednessPenalty = det.handedness === hand.handedness ? 0 : 0.02;
 
     return dWrist + dPalm + handednessPenalty;
   }
@@ -125,21 +126,21 @@ class LandmarkStore {
       this.hands[1].poseResult.confidence = 0;
     } else if (detections.length === 1) {
       const det = detections[0];
-      const slot0Active = this.hands[0].lastActiveTimestamp > 0 && timestamp - this.hands[0].lastActiveTimestamp < 1500;
-      const slot1Active = this.hands[1].lastActiveTimestamp > 0 && timestamp - this.hands[1].lastActiveTimestamp < 1500;
+      const slot0Warm = this.hands[0].lastActiveTimestamp > 0 && timestamp - this.hands[0].lastActiveTimestamp < 1200;
+      const slot1Warm = this.hands[1].lastActiveTimestamp > 0 && timestamp - this.hands[1].lastActiveTimestamp < 1200;
 
       let targetSlot: 0 | 1 = 0;
 
-      if (!slot0Active && slot1Active) {
+      if (!slot0Warm && slot1Warm) {
         // Slot 1 is the actively tracked hand; route detection to Slot 1
         targetSlot = 1;
-      } else if (slot0Active && slot1Active) {
+      } else if (slot0Warm && slot1Warm) {
         // Both were active: choose slot with lowest matching cost
         const cost0 = this.computeMatchCost(det, this.hands[0], timestamp);
         const cost1 = this.computeMatchCost(det, this.hands[1], timestamp);
         targetSlot = cost1 < cost0 ? 1 : 0;
       } else {
-        // Default to Primary Slot 0
+        // Default to Slot 0
         targetSlot = 0;
       }
 
@@ -147,7 +148,7 @@ class LandmarkStore {
       const otherSlot = targetSlot === 0 ? 1 : 0;
       this.hands[otherSlot].poseResult.confidence = 0;
     } else {
-      // 2 or more detections: solve optimal 2x2 bipartite assignment
+      // 2 or more detections: solve optimal bipartite assignment
       const det0 = detections[0];
       const det1 = detections[1];
 
@@ -165,8 +166,8 @@ class LandmarkStore {
 
     // Compute active hand count based on recent activity (within grace window)
     let count = 0;
-    if (this.hands[0].lastActiveTimestamp > 0 && timestamp - this.hands[0].lastActiveTimestamp < 350) count++;
-    if (this.hands[1].lastActiveTimestamp > 0 && timestamp - this.hands[1].lastActiveTimestamp < 350) count++;
+    if (this.hands[0].lastActiveTimestamp > 0 && timestamp - this.hands[0].lastActiveTimestamp < 400) count++;
+    if (this.hands[1].lastActiveTimestamp > 0 && timestamp - this.hands[1].lastActiveTimestamp < 400) count++;
     this.activeHandCount = count;
   }
 

@@ -35,12 +35,21 @@ export function calculateReferenceScale(landmarks: Landmark3D[]): number {
 
 /**
  * Ratio of distance between thumb tip (4) and index tip (8) to hand reference scale.
+ * Evaluates both 3D and 2D projections and takes the minimum, eliminating depth noise when touching.
  */
 export function calculatePinchRatio(landmarks: Landmark3D[], refScale: number): number {
   if (!landmarks || landmarks.length < 21 || refScale <= 0) return 999;
   const thumbTip = landmarks[4];
   const indexTip = landmarks[8];
-  return distance3D(thumbTip, indexTip) / refScale;
+  const dist3D = distance3D(thumbTip, indexTip) / refScale;
+  const dist2D = distance2D(thumbTip.x, thumbTip.y, indexTip.x, indexTip.y);
+
+  const wrist = landmarks[GESTURE_CONFIG.REF_WRIST_INDEX];
+  const middleMcp = landmarks[GESTURE_CONFIG.REF_MIDDLE_MCP_INDEX];
+  const ref2D = Math.max(distance2D(wrist.x, wrist.y, middleMcp.x, middleMcp.y), 0.001);
+  const ratio2D = dist2D / ref2D;
+
+  return Math.min(dist3D, ratio2D);
 }
 
 /**
@@ -64,7 +73,9 @@ export function calculateFistCurlRatio(landmarks: Landmark3D[], refScale: number
 
   let maxRatio = 0;
   for (const [tip, mcp] of pairs) {
-    const d = distance3D(landmarks[tip], landmarks[mcp]) / refScale;
+    const d3 = distance3D(landmarks[tip], landmarks[mcp]) / refScale;
+    const d2 = distance2D(landmarks[tip].x, landmarks[tip].y, landmarks[mcp].x, landmarks[mcp].y) / refScale;
+    const d = Math.min(d3, d2);
     if (d > maxRatio) maxRatio = d;
   }
 
@@ -80,11 +91,37 @@ export function isFingerExtended(tipIdx: number, mcpIdx: number, landmarks: Land
   const tip = landmarks[tipIdx];
   const mcp = landmarks[mcpIdx];
 
-  const tipToWrist = distance3D(tip, wrist);
-  const mcpToWrist = distance3D(mcp, wrist);
+  const tipToWrist3D = distance3D(tip, wrist);
+  const mcpToWrist3D = distance3D(mcp, wrist);
 
-  // Tip is extended well beyond MCP relative to reference scale
-  return tipToWrist > mcpToWrist && (tipToWrist - mcpToWrist) / refScale > 0.45;
+  const tipToWrist2D = distance2D(tip.x, tip.y, wrist.x, wrist.y);
+  const mcpToWrist2D = distance2D(mcp.x, mcp.y, wrist.x, wrist.y);
+
+  const extended3D = tipToWrist3D > mcpToWrist3D && (tipToWrist3D - mcpToWrist3D) / refScale > 0.35;
+  const extended2D = tipToWrist2D > mcpToWrist2D && (tipToWrist2D - mcpToWrist2D) / refScale > 0.35;
+
+  return extended3D || extended2D;
+}
+
+/**
+ * Determines whether a finger is curled into the palm.
+ */
+export function isFingerCurled(tipIdx: number, mcpIdx: number, landmarks: Landmark3D[], refScale: number): boolean {
+  if (!landmarks || landmarks.length < 21 || refScale <= 0) return false;
+  const tip = landmarks[tipIdx];
+  const mcp = landmarks[mcpIdx];
+  const pip = landmarks[mcpIdx + 1];
+  const wrist = landmarks[0];
+
+  const tipToMcp = Math.min(
+    distance3D(tip, mcp) / refScale,
+    distance2D(tip.x, tip.y, mcp.x, mcp.y) / refScale
+  );
+
+  const tipToWrist = distance3D(tip, wrist);
+  const pipToWrist = distance3D(pip, wrist);
+
+  return tipToMcp < 0.65 || tipToWrist < pipToWrist * 1.05;
 }
 
 /**

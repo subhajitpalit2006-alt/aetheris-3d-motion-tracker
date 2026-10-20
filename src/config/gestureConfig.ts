@@ -10,32 +10,32 @@ export const GESTURE_CONFIG = {
   REF_MIDDLE_MCP_INDEX: 9,
 
   // Pinch Detection & Hysteresis (Ratio: Distance(ThumbTip, IndexTip) / RefScale)
-  PINCH_START_THRESHOLD: 0.40,
-  PINCH_RELEASE_THRESHOLD: 0.55,
+  PINCH_START_THRESHOLD: 0.38,
+  PINCH_RELEASE_THRESHOLD: 0.52,
 
   // Fist Detection (Max curl ratio of fingertips 8, 12, 16, 20 to palm/wrist)
-  FIST_THRESHOLD: 0.48,
+  FIST_THRESHOLD: 0.65,
 
   // Pointing Detection
-  POINT_EXTENSION_THRESHOLD: 0.85,
-  POINT_OTHER_CURL_THRESHOLD: 0.50,
+  POINT_EXTENSION_THRESHOLD: 0.65,
+  POINT_OTHER_CURL_THRESHOLD: 0.65,
 
   // Open Palm Detection (All fingers extended beyond threshold)
-  OPEN_PALM_EXTENSION_THRESHOLD: 0.72,
+  OPEN_PALM_EXTENSION_THRESHOLD: 0.65,
 
   // Screen Proximity & Hit Testing (in CSS Pixels)
-  OBJECT_SELECTION_RADIUS: 75,
-  ATOM_HOVER_RADIUS: 60,
-  ATOM_HOVER_HYSTERESIS: 1.35, // Distance multiplier before dropping active hover
+  OBJECT_SELECTION_RADIUS: 85,
+  ATOM_HOVER_RADIUS: 70,
+  ATOM_HOVER_HYSTERESIS: 1.40, // Distance multiplier before dropping active hover
 
   // Model Engagement Boundary for Fist Rotation:
-  // Generous interactive envelope covering model and electron shells (650px)
-  MODEL_ENGAGEMENT_RADIUS: 650,
+  // Generous interactive envelope covering model and electron shells (750px)
+  MODEL_ENGAGEMENT_RADIUS: 750,
 
   // Temporal Debouncing & Grace Period
-  ENTER_FRAMES: 3,       // Consecutive frames required to enter a gesture state
-  EXIT_FRAMES: 3,        // Consecutive frames required to exit a gesture state
-  TRACKING_LOSS_GRACE_MS: 350, // Grace time in ms to bridge tracking dropouts
+  ENTER_FRAMES: 3,       // 3 frames (~90ms) for stable, debounced gesture engagement
+  EXIT_FRAMES: 3,        // 3 frames (~90ms) to prevent flicker upon release
+  TRACKING_LOSS_GRACE_MS: 400, // Grace time in ms to bridge tracking dropouts
 
   // Rotation Physics
   ROTATION_SENSITIVITY: 2.0,
@@ -46,7 +46,7 @@ export const GESTURE_CONFIG = {
   // Two-Hand Scaling
   MIN_SCALE: 0.4,
   MAX_SCALE: 3.5,
-  TWO_HAND_PINCH_COOLDOWN_MS: 350, // Cooldown after two-hand pinch before single-hand reactivates
+  TWO_HAND_PINCH_COOLDOWN_MS: 300, // Cooldown after two-hand pinch before single-hand reactivates
 
   // Spring Physics for Released Particles (Damped harmonic oscillator)
   SPRING_STIFFNESS: 0.12,

@@ -8,6 +8,7 @@ import { hitTestInteractables, isHandEngagedWithModel, ScreenInteractable } from
 import { screenToNDC, unprojectToWorldPlane, worldToScreen } from './coordinateMapping';
 import { GESTURE_CONFIG } from '../config/gestureConfig';
 import { ModelInteractable } from '../models/types';
+import { HandTrackingData, SingleHandPoseResult } from '../gestures/types';
 import { useAppStore } from '../store/useAppStore';
 
 class InteractionEngine {
@@ -145,14 +146,69 @@ class InteractionEngine {
     const isHand0Valid = timestamp - hand0.lastActiveTimestamp < GESTURE_CONFIG.TRACKING_LOSS_GRACE_MS && hand0.lastActiveTimestamp > 0;
     const isHand1Valid = timestamp - hand1.lastActiveTimestamp < GESTURE_CONFIG.TRACKING_LOSS_GRACE_MS && hand1.lastActiveTimestamp > 0;
 
-    // Update screen cursor for Hand 0 (index fingertip landmark 8) with 120 FPS lerp
+    // Check model engagement for both hands
     if (isHand0Valid) {
-      const tip8 = hand0.smoothedLandmarks[8];
+      const handCenterScreen = projectNormalizedToScreen(
+        hand0.smoothedLandmarks[9].x,
+        hand0.smoothedLandmarks[9].y,
+        screenWidth,
+        screenHeight,
+        true
+      );
+      hand0.isEngagedWithModel = isHandEngagedWithModel(handCenterScreen, this._modelScreenPos);
+    }
+    if (isHand1Valid) {
+      const handCenterScreen = projectNormalizedToScreen(
+        hand1.smoothedLandmarks[9].x,
+        hand1.smoothedLandmarks[9].y,
+        screenWidth,
+        screenHeight,
+        true
+      );
+      hand1.isEngagedWithModel = isHandEngagedWithModel(handCenterScreen, this._modelScreenPos);
+    }
+
+    // 4. Classify poses
+    const pose0 = isHand0Valid ? classifyHandPose(hand0.smoothedLandmarks, this.sm0.isPinching) : null;
+    const pose1 = isHand1Valid ? classifyHandPose(hand1.smoothedLandmarks, this.sm1.isPinching) : null;
+
+    if (hand0) hand0.poseResult = pose0 ?? { pose: 'IDLE', referenceScale: 0.2, pinchRatio: 999, fistCurlRatio: 999, isIndexExtended: false, confidence: 0 };
+    if (hand1) hand1.poseResult = pose1 ?? { pose: 'IDLE', referenceScale: 0.2, pinchRatio: 999, fistCurlRatio: 999, isIndexExtended: false, confidence: 0 };
+
+    // 5. Select active single-hand interaction driver:
+    // If only one hand is present, use that hand!
+    // If both are present, prioritize whichever hand is actively pointing or pinching, else default to Hand 0
+    let activeHand: HandTrackingData | null = null;
+    let activeHandIdx: 0 | 1 = 0;
+    let activePose: SingleHandPoseResult | null = null;
+
+    if (isHand0Valid && isHand1Valid) {
+      if ((pose1?.pose === 'POINT' || pose1?.pose === 'PINCH') && pose0?.pose !== 'POINT' && pose0?.pose !== 'PINCH') {
+        activeHand = hand1;
+        activeHandIdx = 1;
+        activePose = pose1;
+      } else {
+        activeHand = hand0;
+        activeHandIdx = 0;
+        activePose = pose0;
+      }
+    } else if (isHand0Valid) {
+      activeHand = hand0;
+      activeHandIdx = 0;
+      activePose = pose0;
+    } else if (isHand1Valid) {
+      activeHand = hand1;
+      activeHandIdx = 1;
+      activePose = pose1;
+    }
+
+    // 6. Update screen cursor and 3D world position from active hand
+    if (activeHand) {
+      const tip8 = activeHand.smoothedLandmarks[8];
       const sp = projectNormalizedToScreen(tip8.x, tip8.y, screenWidth, screenHeight, true);
       this._targetCursorScreenPos.x = sp.x;
       this._targetCursorScreenPos.y = sp.y;
 
-      // Project onto Z plane through model
       const ndc = screenToNDC(sp.x, sp.y, screenWidth, screenHeight);
       unprojectToWorldPlane(ndc.x, ndc.y, camera, this._modelPosition.z, this._targetCursorWorldPos);
 
@@ -167,32 +223,11 @@ class InteractionEngine {
         this._cursorScreenPos.x += (this._targetCursorScreenPos.x - this._cursorScreenPos.x) * cursorLerp;
         this._cursorScreenPos.y += (this._targetCursorScreenPos.y - this._cursorScreenPos.y) * cursorLerp;
       }
-
-      // Model engagement test for Hand 0
-      const handCenterScreen = projectNormalizedToScreen(
-        hand0.smoothedLandmarks[9].x,
-        hand0.smoothedLandmarks[9].y,
-        screenWidth,
-        screenHeight,
-        true
-      );
-      hand0.isEngagedWithModel = isHandEngagedWithModel(handCenterScreen, this._modelScreenPos);
     } else {
       this._hasInitialCursor = false;
     }
 
-    if (isHand1Valid) {
-      const handCenterScreen = projectNormalizedToScreen(
-        hand1.smoothedLandmarks[9].x,
-        hand1.smoothedLandmarks[9].y,
-        screenWidth,
-        screenHeight,
-        true
-      );
-      hand1.isEngagedWithModel = isHandEngagedWithModel(handCenterScreen, this._modelScreenPos);
-    }
-
-    // 4. Hit-test hover target using Hand 0 cursor
+    // 7. Hit-test hover target using current cursor position
     const hitTest = hitTestInteractables(
       this._cursorScreenPos,
       screenInteractables,
@@ -200,12 +235,8 @@ class InteractionEngine {
     );
     this.hoveredInteractableId = hitTest.hoveredId;
 
-    // 5. Classify poses and update state machines
-    const pose0 = isHand0Valid ? classifyHandPose(hand0.smoothedLandmarks, this.sm0.isPinching) : null;
-    const pose1 = isHand1Valid ? classifyHandPose(hand1.smoothedLandmarks, this.sm1.isPinching) : null;
-
     // Pointing Lock: Aiming directly at any particle locks it and displays educational info panel
-    if (isHand0Valid && pose0?.pose === 'POINT') {
+    if (activeHand && activePose?.pose === 'POINT') {
       if (this.hoveredInteractableId) {
         if (this.lockedInteractableId !== this.hoveredInteractableId) {
           this.lockedInteractableId = this.hoveredInteractableId;
@@ -220,9 +251,12 @@ class InteractionEngine {
       }
     }
 
+    // 8. Advance State Machines for both hands
+    const isHovering = this.hoveredInteractableId !== null || this.lockedInteractableId !== null;
+
     const state0 = this.sm0.update({
       pose: pose0?.pose ?? 'IDLE',
-      isHoveringInteractable: this.hoveredInteractableId !== null || this.lockedInteractableId !== null,
+      isHoveringInteractable: activeHandIdx === 0 ? isHovering : false,
       isEngagedWithModel: hand0.isEngagedWithModel,
       timestamp,
       isTrackingValid: isHand0Valid,
@@ -230,13 +264,15 @@ class InteractionEngine {
 
     const state1 = this.sm1.update({
       pose: pose1?.pose ?? 'IDLE',
-      isHoveringInteractable: false,
+      isHoveringInteractable: activeHandIdx === 1 ? isHovering : false,
       isEngagedWithModel: hand1.isEngagedWithModel,
       timestamp,
       isTrackingValid: isHand1Valid,
     });
 
-    // 6. Two-hand scale evaluation (Deliberate two-hand mode)
+    const activeState = activeHandIdx === 0 ? state0 : state1;
+
+    // 9. Two-hand scale evaluation (Deliberate two-hand mode)
     const pinchPoint0 = isHand0Valid && (state0 === 'PINCH_ACTIVE' || pose0?.pose === 'PINCH')
       ? projectNormalizedToScreen(hand0.smoothedLandmarks[8].x, hand0.smoothedLandmarks[8].y, screenWidth, screenHeight, true)
       : null;
@@ -256,7 +292,7 @@ class InteractionEngine {
 
     let statusString = 'READY // AWAITING INPUT';
 
-    // 7. Interaction dispatch with strict mutual exclusion
+    // 10. Interaction dispatch with strict mutual exclusion
     if (twoHandResult.isScaling) {
       // TWO-HAND SCALE: Single-hand moves and rotations are completely suspended!
       this._modelScale = twoHandResult.scale;
@@ -268,8 +304,8 @@ class InteractionEngine {
     } else if (twoHandResult.isCoolingDown) {
       statusString = 'COOLDOWN // STABILIZING';
     } else {
-      // SINGLE-HAND INTERACTION (Primary Hand 0)
-      if (state0 === 'PINCH_ACTIVE') {
+      // SINGLE-HAND INTERACTION
+      if (activeState === 'PINCH_ACTIVE') {
         // Pinch Active: Grab targeted particle (electron or nucleus)
         this._rotVelocityX = 0;
         this._rotVelocityY = 0;
@@ -320,8 +356,8 @@ class InteractionEngine {
         }
 
         // Check for FIST rotation (CLOSED FIST ONLY ROTATES - ZERO TRANSLATION)
-        const isFist0 = state0 === 'FIST_ROTATE';
-        const isFist1 = state1 === 'FIST_ROTATE';
+        const isFist0 = isHand0Valid && state0 === 'FIST_ROTATE';
+        const isFist1 = isHand1Valid && state1 === 'FIST_ROTATE';
 
         if (isFist0 || isFist1) {
           // Track fist movement using the active fist hand's knuckle center (middle MCP landmark 9)
@@ -404,14 +440,16 @@ class InteractionEngine {
             } else {
               statusString = `LOCKED: ${title} // PINCH TO DRAG • FIST TO ROTATE`;
             }
-          } else if (state0 === 'HOVER' && this.hoveredInteractableId) {
+          } else if (isHand0Valid && isHand1Valid) {
+            statusString = 'DUAL HANDS DETECTED // PINCH BOTH TO SCALE';
+          } else if (activeState === 'HOVER' && this.hoveredInteractableId) {
             const item = this.getInteractableById(this.hoveredInteractableId);
             statusString = `HOVERING: ${item ? item.info.title.toUpperCase() : 'PART'} // POINT TO LOCK`;
-          } else if (pose0?.pose === 'POINT') {
+          } else if (activePose?.pose === 'POINT') {
             statusString = 'POINTING: MOVE CURSOR OVER AN ATOM OR ELECTRON TO LOCK';
-          } else if (state0 === 'IDLE' && isHand0Valid) {
+          } else if (activeHand) {
             statusString = 'HAND DETECTED // POINT TO LOCK • FIST TO ROTATE';
-          } else if (!isHand0Valid && !isHand1Valid) {
+          } else {
             statusString = 'RAISE HAND IN FRONT OF WEBCAM TO INTERACT';
           }
         }
@@ -424,7 +462,7 @@ class InteractionEngine {
     this._modelEuler.y += (this._targetEuler.y - this._modelEuler.y) * rotSmooth;
     this._modelQuaternion.setFromEuler(this._modelEuler);
 
-    // 8. Throttle HUD text updates to 10 Hz
+    // 11. Throttle HUD text updates to 10 Hz
     if (timestamp - this.lastStatusUpdateMs >= 100) {
       if (statusString !== this.currentStatusText) {
         this.currentStatusText = statusString;
