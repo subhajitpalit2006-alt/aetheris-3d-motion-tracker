@@ -48,6 +48,7 @@ class HandTracker {
     const vision = await FilesetResolver.forVisionTasks('/wasm');
 
     // Attempt GPU delegate with automatic CPU fallback
+    // Lower confidence threshold (0.22) ensures simultaneous 2-hand detection stability
     try {
       this.handLandmarker = await HandLandmarker.createFromOptions(vision, {
         baseOptions: {
@@ -56,9 +57,9 @@ class HandTracker {
         },
         runningMode: 'VIDEO',
         numHands: 2,
-        minHandDetectionConfidence: 0.35,
-        minHandPresenceConfidence: 0.35,
-        minTrackingConfidence: 0.35,
+        minHandDetectionConfidence: 0.22,
+        minHandPresenceConfidence: 0.22,
+        minTrackingConfidence: 0.22,
       });
       console.log('MediaPipe HandLandmarker initialized with GPU delegate');
     } catch (gpuError) {
@@ -70,9 +71,9 @@ class HandTracker {
         },
         runningMode: 'VIDEO',
         numHands: 2,
-        minHandDetectionConfidence: 0.35,
-        minHandPresenceConfidence: 0.35,
-        minTrackingConfidence: 0.35,
+        minHandDetectionConfidence: 0.22,
+        minHandPresenceConfidence: 0.22,
+        minTrackingConfidence: 0.22,
       });
       console.log('MediaPipe HandLandmarker initialized with CPU delegate fallback');
     }

@@ -1,28 +1,39 @@
 import * as THREE from 'three';
 import { landmarkStore } from '../tracking/landmarkStore';
-import { classifyHandPose } from '../gestures/handPose';
 import { HandGestureStateMachine } from '../gestures/gestureStateMachine';
+import { classifyHandPose } from '../gestures/handPose';
 import { TwoHandGestureTracker } from '../gestures/twoHandGesture';
 import { projectNormalizedToScreen } from '../gestures/geometry';
-import { screenToNDC, unprojectToWorldPlane, worldToScreen } from './coordinateMapping';
 import { hitTestInteractables, isHandEngagedWithModel, ScreenInteractable } from './hitTesting';
+import { screenToNDC, unprojectToWorldPlane, worldToScreen } from './coordinateMapping';
 import { GESTURE_CONFIG } from '../config/gestureConfig';
 import { ModelInteractable } from '../models/types';
 import { useAppStore } from '../store/useAppStore';
 
 class InteractionEngine {
-  // Reusable vector and quaternion pools (zero runtime allocations in useFrame)
-  private readonly _cursorWorldPos = new THREE.Vector3(0, 0, 0);
+  // Cursor tracking
+  private readonly _cursorWorldPos = new THREE.Vector3();
+  private readonly _targetCursorWorldPos = new THREE.Vector3();
   private readonly _cursorScreenPos = { x: 0, y: 0 };
+  private readonly _targetCursorScreenPos = { x: 0, y: 0 };
+  private _hasInitialCursor = false;
+
+  // Model transforms
+  private readonly _modelPosition = new THREE.Vector3();
   private readonly _modelScreenPos = { x: 0, y: 0 };
-  private readonly _modelPosition = new THREE.Vector3(0, 0, 0);
   private readonly _modelEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+  private readonly _targetEuler = new THREE.Euler(0, 0, 0, 'YXZ');
   private readonly _modelQuaternion = new THREE.Quaternion();
   private _modelScale = 1.0;
 
   // Velocity & Inertia
   private _rotVelocityY = 0;
   private _rotVelocityX = 0;
+
+  // Fist Rotation relative tracking
+  private _fistTrackingActive = false;
+  private readonly _fistStartScreenPos = { x: 0, y: 0 };
+  private readonly _fistStartEuler = new THREE.Euler(0, 0, 0, 'YXZ');
 
   // State machines for 2 hands
   private readonly sm0 = new HandGestureStateMachine(0);
@@ -98,10 +109,12 @@ class InteractionEngine {
   public resetTransform(): void {
     this._modelPosition.set(0, 0, 0);
     this._modelEuler.set(0, 0, 0);
+    this._targetEuler.set(0, 0, 0);
     this._modelQuaternion.identity();
     this._modelScale = 1.0;
     this._rotVelocityX = 0;
     this._rotVelocityY = 0;
+    this._fistTrackingActive = false;
   }
 
   /**
@@ -132,16 +145,28 @@ class InteractionEngine {
     const isHand0Valid = timestamp - hand0.lastActiveTimestamp < GESTURE_CONFIG.TRACKING_LOSS_GRACE_MS && hand0.lastActiveTimestamp > 0;
     const isHand1Valid = timestamp - hand1.lastActiveTimestamp < GESTURE_CONFIG.TRACKING_LOSS_GRACE_MS && hand1.lastActiveTimestamp > 0;
 
-    // Update screen cursor for Hand 0 (index fingertip landmark 8)
+    // Update screen cursor for Hand 0 (index fingertip landmark 8) with 120 FPS lerp
     if (isHand0Valid) {
       const tip8 = hand0.smoothedLandmarks[8];
       const sp = projectNormalizedToScreen(tip8.x, tip8.y, screenWidth, screenHeight, true);
-      this._cursorScreenPos.x = sp.x;
-      this._cursorScreenPos.y = sp.y;
+      this._targetCursorScreenPos.x = sp.x;
+      this._targetCursorScreenPos.y = sp.y;
 
-      // Project onto Z=0 plane through model
+      // Project onto Z plane through model
       const ndc = screenToNDC(sp.x, sp.y, screenWidth, screenHeight);
-      unprojectToWorldPlane(ndc.x, ndc.y, camera, this._modelPosition.z, this._cursorWorldPos);
+      unprojectToWorldPlane(ndc.x, ndc.y, camera, this._modelPosition.z, this._targetCursorWorldPos);
+
+      if (!this._hasInitialCursor) {
+        this._cursorScreenPos.x = this._targetCursorScreenPos.x;
+        this._cursorScreenPos.y = this._targetCursorScreenPos.y;
+        this._cursorWorldPos.copy(this._targetCursorWorldPos);
+        this._hasInitialCursor = true;
+      } else {
+        const cursorLerp = 1.0 - Math.exp(-32 * delta);
+        this._cursorWorldPos.lerp(this._targetCursorWorldPos, cursorLerp);
+        this._cursorScreenPos.x += (this._targetCursorScreenPos.x - this._cursorScreenPos.x) * cursorLerp;
+        this._cursorScreenPos.y += (this._targetCursorScreenPos.y - this._cursorScreenPos.y) * cursorLerp;
+      }
 
       // Model engagement test for Hand 0
       const handCenterScreen = projectNormalizedToScreen(
@@ -152,6 +177,8 @@ class InteractionEngine {
         true
       );
       hand0.isEngagedWithModel = isHandEngagedWithModel(handCenterScreen, this._modelScreenPos);
+    } else {
+      this._hasInitialCursor = false;
     }
 
     if (isHand1Valid) {
@@ -236,6 +263,7 @@ class InteractionEngine {
       this.grabbedInteractableId = null;
       this._rotVelocityX = 0;
       this._rotVelocityY = 0;
+      this._fistTrackingActive = false;
       statusString = `TWO-HAND SCALE: x${this._modelScale.toFixed(2)}`;
     } else if (twoHandResult.isCoolingDown) {
       statusString = 'COOLDOWN // STABILIZING';
@@ -245,6 +273,7 @@ class InteractionEngine {
         // Pinch Active: Grab targeted particle (electron or nucleus)
         this._rotVelocityX = 0;
         this._rotVelocityY = 0;
+        this._fistTrackingActive = false;
 
         const candidateTargetId = this.lockedInteractableId || this.hoveredInteractableId;
 
@@ -291,11 +320,15 @@ class InteractionEngine {
         }
 
         // Check for FIST rotation (CLOSED FIST ONLY ROTATES - ZERO TRANSLATION)
-        if (state0 === 'FIST_ROTATE') {
-          // Track fist movement using the solid knuckle center (middle MCP landmark 9)
+        const isFist0 = state0 === 'FIST_ROTATE';
+        const isFist1 = state1 === 'FIST_ROTATE';
+
+        if (isFist0 || isFist1) {
+          // Track fist movement using the active fist hand's knuckle center (middle MCP landmark 9)
+          const fistHand = isFist0 ? hand0 : hand1;
           const fistScreen = projectNormalizedToScreen(
-            hand0.smoothedLandmarks[9].x,
-            hand0.smoothedLandmarks[9].y,
+            fistHand.smoothedLandmarks[9].x,
+            fistHand.smoothedLandmarks[9].y,
             screenWidth,
             screenHeight,
             true
@@ -303,52 +336,61 @@ class InteractionEngine {
           const currentScreenX = fistScreen.x;
           const currentScreenY = fistScreen.y;
 
-          if (this._lastScreenPos.x !== 0 || this._lastScreenPos.y !== 0) {
-            const dx = (currentScreenX - this._lastScreenPos.x) / screenWidth;
-            const dy = (currentScreenY - this._lastScreenPos.y) / screenHeight;
+          if (!this._fistTrackingActive) {
+            this._fistTrackingActive = true;
+            this._fistStartScreenPos.x = currentScreenX;
+            this._fistStartScreenPos.y = currentScreenY;
+            this._fistStartEuler.copy(this._modelEuler);
+            this._targetEuler.copy(this._modelEuler);
+            this._lastScreenPos.x = currentScreenX;
+            this._lastScreenPos.y = currentScreenY;
+            this._rotVelocityX = 0;
+            this._rotVelocityY = 0;
+          } else {
+            // Total relative displacement from fist start - 100% relative and drift-free!
+            const totalDx = (currentScreenX - this._fistStartScreenPos.x) / screenWidth;
+            const totalDy = (currentScreenY - this._fistStartScreenPos.y) / screenHeight;
 
-            // Direct rotation response: hand motion maps directly to 3D yaw and pitch
-            const angleDeltaY = dx * GESTURE_CONFIG.ROTATION_SENSITIVITY * Math.PI * 2;
-            const angleDeltaX = dy * GESTURE_CONFIG.ROTATION_SENSITIVITY * Math.PI * 2;
-
-            this._modelEuler.y += angleDeltaY;
-            this._modelEuler.x += angleDeltaX;
-
-            // Store angular velocity for smooth inertia coasting upon release
-            const safeDelta = Math.max(delta, 0.001);
-            this._rotVelocityY = angleDeltaY / safeDelta;
-            this._rotVelocityX = angleDeltaX / safeDelta;
+            this._targetEuler.y = this._fistStartEuler.y + totalDx * GESTURE_CONFIG.ROTATION_SENSITIVITY * Math.PI * 2;
+            this._targetEuler.x = this._fistStartEuler.x + totalDy * GESTURE_CONFIG.ROTATION_SENSITIVITY * Math.PI * 2;
 
             // Clamp pitch to prevent gimbal flip
-            this._modelEuler.x = Math.max(
+            this._targetEuler.x = Math.max(
               GESTURE_CONFIG.PITCH_CLAMP_MIN,
-              Math.min(GESTURE_CONFIG.PITCH_CLAMP_MAX, this._modelEuler.x)
+              Math.min(GESTURE_CONFIG.PITCH_CLAMP_MAX, this._targetEuler.x)
             );
 
-            this._modelQuaternion.setFromEuler(this._modelEuler);
-          }
+            // Compute angular velocity for smooth inertia coasting upon release
+            const frameDx = (currentScreenX - this._lastScreenPos.x) / screenWidth;
+            const frameDy = (currentScreenY - this._lastScreenPos.y) / screenHeight;
+            const safeDelta = Math.max(delta, 0.001);
+            const instantVelY = (frameDx * GESTURE_CONFIG.ROTATION_SENSITIVITY * Math.PI * 2) / safeDelta;
+            const instantVelX = (frameDy * GESTURE_CONFIG.ROTATION_SENSITIVITY * Math.PI * 2) / safeDelta;
 
-          this._lastScreenPos.x = currentScreenX;
-          this._lastScreenPos.y = currentScreenY;
+            this._rotVelocityY = this._rotVelocityY * 0.6 + instantVelY * 0.4;
+            this._rotVelocityX = this._rotVelocityX * 0.6 + instantVelX * 0.4;
+
+            this._lastScreenPos.x = currentScreenX;
+            this._lastScreenPos.y = currentScreenY;
+          }
           statusString = 'FIST: ROTATING 3D MODEL';
         } else {
+          this._fistTrackingActive = false;
           this._lastScreenPos.x = 0;
           this._lastScreenPos.y = 0;
 
           // Apply rotational inertia decay
           if (Math.abs(this._rotVelocityX) > 0.05 || Math.abs(this._rotVelocityY) > 0.05) {
-            this._rotVelocityX *= GESTURE_CONFIG.ROTATION_INERTIA_DAMPING;
-            this._rotVelocityY *= GESTURE_CONFIG.ROTATION_INERTIA_DAMPING;
+            this._targetEuler.x += this._rotVelocityX * delta;
+            this._targetEuler.y += this._rotVelocityY * delta;
 
-            this._modelEuler.x += this._rotVelocityX * delta;
-            this._modelEuler.y += this._rotVelocityY * delta;
-
-            this._modelEuler.x = Math.max(
+            this._targetEuler.x = Math.max(
               GESTURE_CONFIG.PITCH_CLAMP_MIN,
-              Math.min(GESTURE_CONFIG.PITCH_CLAMP_MAX, this._modelEuler.x)
+              Math.min(GESTURE_CONFIG.PITCH_CLAMP_MAX, this._targetEuler.x)
             );
 
-            this._modelQuaternion.setFromEuler(this._modelEuler);
+            this._rotVelocityX *= GESTURE_CONFIG.ROTATION_INERTIA_DAMPING;
+            this._rotVelocityY *= GESTURE_CONFIG.ROTATION_INERTIA_DAMPING;
           } else {
             this._rotVelocityX = 0;
             this._rotVelocityY = 0;
@@ -375,6 +417,12 @@ class InteractionEngine {
         }
       }
     }
+
+    // Smooth exponential convergence to target Euler angles (silky 120 FPS feel)
+    const rotSmooth = 1.0 - Math.exp(-22 * delta);
+    this._modelEuler.x += (this._targetEuler.x - this._modelEuler.x) * rotSmooth;
+    this._modelEuler.y += (this._targetEuler.y - this._modelEuler.y) * rotSmooth;
+    this._modelQuaternion.setFromEuler(this._modelEuler);
 
     // 8. Throttle HUD text updates to 10 Hz
     if (timestamp - this.lastStatusUpdateMs >= 100) {

@@ -38,8 +38,8 @@ export const GESTURE_CONFIG = {
   TRACKING_LOSS_GRACE_MS: 350, // Grace time in ms to bridge tracking dropouts
 
   // Rotation Physics
-  ROTATION_SENSITIVITY: 2.4,
-  ROTATION_INERTIA_DAMPING: 0.90, // Velocity multiplier per frame on release
+  ROTATION_SENSITIVITY: 2.0,
+  ROTATION_INERTIA_DAMPING: 0.88, // Velocity multiplier per frame on release
   PITCH_CLAMP_MIN: -Math.PI * 0.44, // -79 degrees (prevents gimbal flip)
   PITCH_CLAMP_MAX: Math.PI * 0.44,  // +79 degrees
 
@@ -53,8 +53,8 @@ export const GESTURE_CONFIG = {
   SPRING_DAMPING: 0.82,
 
   // One Euro Adaptive Filter Parameters
-  ONE_EURO_MIN_CUTOFF: 1.0, // Minimum cutoff frequency (Hz) for low jitter at rest
-  ONE_EURO_BETA: 0.007,     // Velocity adaptation coefficient for zero latency in motion
+  ONE_EURO_MIN_CUTOFF: 0.8, // Minimum cutoff frequency (Hz) for low jitter at rest
+  ONE_EURO_BETA: 0.015,     // Adaptive velocity coefficient
   ONE_EURO_D_CUTOFF: 1.0,   // Cutoff frequency for the derivative
 } as const;
 

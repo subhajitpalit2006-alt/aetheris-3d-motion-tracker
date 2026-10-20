@@ -54,6 +54,7 @@ export interface ElectronState {
   baseAngle: number;
   meshRef: React.RefObject<THREE.Mesh>;
   dragOffset: THREE.Vector3;
+  dragFrozenNominal: THREE.Vector3;
   velocity: THREE.Vector3;
   isDragging: boolean;
 }
@@ -115,6 +116,7 @@ export const AtomModel: React.FC<{
           baseAngle: (i / shell.count) * Math.PI * 2,
           meshRef: React.createRef<THREE.Mesh>(),
           dragOffset: new THREE.Vector3(),
+          dragFrozenNominal: new THREE.Vector3(),
           velocity: new THREE.Vector3(),
           isDragging: false,
         });
@@ -155,9 +157,25 @@ export const AtomModel: React.FC<{
           title: `Electron [Shell ${el.shellIndex + 1}]`,
           description: `Elementary particle with negative charge (-1 e). Bound to ${element.symbol} nucleus by electromagnetic force.`,
         },
-        onDrag: (delta: THREE.Vector3) => {
-          el.isDragging = true;
-          el.dragOffset.add(delta);
+        onDrag: (worldDelta: THREE.Vector3) => {
+          if (!el.isDragging) {
+            el.isDragging = true;
+            el.velocity.set(0, 0, 0);
+          }
+          // Transform world delta into shell group local coordinate space
+          const mesh = el.meshRef.current;
+          const parent = mesh?.parent;
+          if (mesh && parent) {
+            const curWorld = new THREE.Vector3();
+            mesh.getWorldPosition(curWorld);
+            const targetWorld = curWorld.clone().add(worldDelta);
+            const localTarget = parent.worldToLocal(targetWorld);
+            const localCur = parent.worldToLocal(curWorld);
+            const localDelta = localTarget.sub(localCur);
+            el.dragOffset.add(localDelta);
+          } else {
+            el.dragOffset.add(worldDelta);
+          }
         },
         onRelease: () => {
           el.isDragging = false;
@@ -189,28 +207,43 @@ export const AtomModel: React.FC<{
       const nominalY = Math.sin(currentAngle) * shell.radius;
       const nominalZ = 0;
 
-      // Apply spring physics if not being actively dragged
-      if (!el.isDragging && (el.dragOffset.lengthSq() > 0.0001 || el.velocity.lengthSq() > 0.0001)) {
-        // Damped harmonic oscillator: F = -k * x - c * v
-        const springForce = el.dragOffset.clone().multiplyScalar(-GESTURE_CONFIG.SPRING_STIFFNESS * 60);
-        const dampingForce = el.velocity.clone().multiplyScalar(-GESTURE_CONFIG.SPRING_DAMPING);
-        const accel = springForce.add(dampingForce);
+      if (el.isDragging) {
+        // While dragging: keep nominal stationary at the initial grasp angle so particle doesn't drift
+        // Position follows hand directly via dragOffset
+      } else {
+        // When not dragging: update frozen reference position to current orbit position
+        // If transitioning from dragged to released, adjust dragOffset seamlessly
+        if (el.dragFrozenNominal.lengthSq() > 0) {
+          const shiftX = el.dragFrozenNominal.x - nominalX;
+          const shiftY = el.dragFrozenNominal.y - nominalY;
+          el.dragOffset.x += shiftX;
+          el.dragOffset.y += shiftY;
+        }
+        el.dragFrozenNominal.set(nominalX, nominalY, nominalZ);
 
-        el.velocity.addScaledVector(accel, delta);
-        el.dragOffset.addScaledVector(el.velocity, delta * 30);
+        // Apply damped spring physics return to orbit
+        if (el.dragOffset.lengthSq() > 0.0001 || el.velocity.lengthSq() > 0.0001) {
+          // Damped harmonic oscillator: F = -k * x - c * v
+          const springForce = el.dragOffset.clone().multiplyScalar(-GESTURE_CONFIG.SPRING_STIFFNESS * 60);
+          const dampingForce = el.velocity.clone().multiplyScalar(-GESTURE_CONFIG.SPRING_DAMPING);
+          const accel = springForce.add(dampingForce);
 
-        if (el.dragOffset.lengthSq() < 0.0005 && el.velocity.lengthSq() < 0.0005) {
-          el.dragOffset.set(0, 0, 0);
-          el.velocity.set(0, 0, 0);
+          el.velocity.addScaledVector(accel, delta);
+          el.dragOffset.addScaledVector(el.velocity, delta * 30);
+
+          if (el.dragOffset.lengthSq() < 0.0005 && el.velocity.lengthSq() < 0.0005) {
+            el.dragOffset.set(0, 0, 0);
+            el.velocity.set(0, 0, 0);
+          }
         }
       }
 
       if (el.meshRef.current) {
         // Final position = nominal orbit position + dragged spring offset
         el.meshRef.current.position.set(
-          nominalX + el.dragOffset.x,
-          nominalY + el.dragOffset.y,
-          nominalZ + el.dragOffset.z
+          el.dragFrozenNominal.x + el.dragOffset.x,
+          el.dragFrozenNominal.y + el.dragOffset.y,
+          el.dragFrozenNominal.z + el.dragOffset.z
         );
 
         // Update interactable world position for hit testing
