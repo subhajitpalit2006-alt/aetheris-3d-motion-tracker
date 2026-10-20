@@ -21,6 +21,7 @@ export const HAND_CONNECTIONS = [
 export interface TrackingMetrics {
   trackingFps: number;
   latencyMs: number;
+  detectedHands: number;
 }
 
 type MetricsCallback = (metrics: TrackingMetrics) => void;
@@ -47,23 +48,10 @@ class HandTracker {
     // Load local WASM files from /public/wasm
     const vision = await FilesetResolver.forVisionTasks('/wasm');
 
-    // Attempt GPU delegate with automatic CPU fallback
-    // Confidence threshold (0.20) guarantees simultaneous 2-hand detection continuity
+    // Use CPU delegate for robust, bug-free multi-hand tensor tracking on desktop browsers.
+    // Desktop WebGL GPU delegate suffers from a known single-texture allocation limitation
+    // that drops secondary hands, whereas CPU (WASM SIMD) reliably tracks 2 hands concurrently.
     try {
-      this.handLandmarker = await HandLandmarker.createFromOptions(vision, {
-        baseOptions: {
-          modelAssetPath: '/models/hand_landmarker.task',
-          delegate: 'GPU',
-        },
-        runningMode: 'VIDEO',
-        numHands: 2,
-        minHandDetectionConfidence: 0.20,
-        minHandPresenceConfidence: 0.20,
-        minTrackingConfidence: 0.20,
-      });
-      console.log('MediaPipe HandLandmarker initialized with GPU delegate');
-    } catch (gpuError) {
-      console.warn('GPU delegate failed, falling back to CPU:', gpuError);
       this.handLandmarker = await HandLandmarker.createFromOptions(vision, {
         baseOptions: {
           modelAssetPath: '/models/hand_landmarker.task',
@@ -75,7 +63,21 @@ class HandTracker {
         minHandPresenceConfidence: 0.20,
         minTrackingConfidence: 0.20,
       });
-      console.log('MediaPipe HandLandmarker initialized with CPU delegate fallback');
+      console.log('MediaPipe HandLandmarker initialized with CPU delegate (Full 2-Hand Support)');
+    } catch (cpuError) {
+      console.warn('CPU delegate initialization failed, attempting GPU fallback:', cpuError);
+      this.handLandmarker = await HandLandmarker.createFromOptions(vision, {
+        baseOptions: {
+          modelAssetPath: '/models/hand_landmarker.task',
+          delegate: 'GPU',
+        },
+        runningMode: 'VIDEO',
+        numHands: 2,
+        minHandDetectionConfidence: 0.20,
+        minHandPresenceConfidence: 0.20,
+        minTrackingConfidence: 0.20,
+      });
+      console.log('MediaPipe HandLandmarker initialized with GPU fallback');
     }
   }
 
@@ -124,7 +126,7 @@ class HandTracker {
     }
 
     const startTime = performance.now();
-    let safeTimestamp = timestamp;
+    let safeTimestamp = Math.round(timestamp);
     if (safeTimestamp <= this.lastProcessedTimestamp) {
       safeTimestamp = this.lastProcessedTimestamp + 1;
     }
@@ -134,23 +136,6 @@ class HandTracker {
       const results = this.handLandmarker.detectForVideo(this.videoElement, safeTimestamp);
 
       this.currentLatencyMs = Math.round(performance.now() - startTime);
-
-      // Measure tracking FPS
-      this.frameCount++;
-      const now = performance.now();
-      const elapsed = now - this.fpsWindowStart;
-      if (elapsed >= 500) {
-        this.currentTrackingFps = Math.round((this.frameCount * 1000) / elapsed);
-        this.frameCount = 0;
-        this.fpsWindowStart = now;
-
-        if (this.onMetricsUpdate) {
-          this.onMetricsUpdate({
-            trackingFps: this.currentTrackingFps,
-            latencyMs: this.currentLatencyMs,
-          });
-        }
-      }
 
       // Convert and send detections to landmarkStore
       const detections: RawHandDetection[] = [];
@@ -170,7 +155,25 @@ class HandTracker {
         }
       }
 
-      landmarkStore.updateDetections(detections, timestamp);
+      landmarkStore.updateDetections(detections, safeTimestamp);
+
+      // Measure tracking FPS and metrics
+      this.frameCount++;
+      const now = performance.now();
+      const elapsed = now - this.fpsWindowStart;
+      if (elapsed >= 500) {
+        this.currentTrackingFps = Math.round((this.frameCount * 1000) / elapsed);
+        this.frameCount = 0;
+        this.fpsWindowStart = now;
+
+        if (this.onMetricsUpdate) {
+          this.onMetricsUpdate({
+            trackingFps: this.currentTrackingFps,
+            latencyMs: this.currentLatencyMs,
+            detectedHands: detections.length,
+          });
+        }
+      }
 
       // Render 2D skeleton overlay on preview canvas
       if (this.canvasElement) {

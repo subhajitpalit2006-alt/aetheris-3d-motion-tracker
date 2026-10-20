@@ -41,6 +41,7 @@ export const WebcamOverlay: React.FC<{
           renderFps: store.fpsData.renderFps,
           trackingFps: metrics.trackingFps,
           latencyMs: metrics.latencyMs,
+          detectedHands: metrics.detectedHands,
         });
       });
     };

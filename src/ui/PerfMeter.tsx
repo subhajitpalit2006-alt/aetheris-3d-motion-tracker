@@ -45,6 +45,18 @@ export const PerfMeter: React.FC = () => {
             <span style={{ color: '#94a3b8', fontSize: 10, marginRight: 6 }}>LATENCY:</span>
             <span style={{ color: '#38bdf8', fontWeight: 700 }}>{fpsData.latencyMs} ms</span>
           </div>
+          <div style={{ width: 1, height: 12, background: 'rgba(0, 240, 255, 0.2)' }} />
+          <div>
+            <span style={{ color: '#94a3b8', fontSize: 10, marginRight: 6 }}>HANDS:</span>
+            <span
+              style={{
+                color: fpsData.detectedHands >= 2 ? '#c084fc' : fpsData.detectedHands === 1 ? '#00f0ff' : '#94a3b8',
+                fontWeight: 700,
+              }}
+            >
+              {fpsData.detectedHands}
+            </span>
+          </div>
         </>
       )}
     </div>

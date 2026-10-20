@@ -18,6 +18,7 @@ export interface FpsData {
   renderFps: number;
   trackingFps: number;
   latencyMs: number;
+  detectedHands: number;
 }
 
 interface AppState {
@@ -61,22 +62,25 @@ interface AppState {
   setFpsData: (data: FpsData) => void;
 }
 
-// Check for tutorial dismissal in localStorage
 const TUTORIAL_STORAGE_KEY = 'aetheris_tutorial_completed';
-const isTutorialDismissed = typeof window !== 'undefined' && localStorage.getItem(TUTORIAL_STORAGE_KEY) === 'true';
 
-// Check dev query parameter
-const isDevParam = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('dev') === '1';
+const isDevParam =
+  typeof window !== 'undefined' &&
+  new URLSearchParams(window.location.search).get('dev') === '1';
+
+const hasCompletedTutorial =
+  typeof window !== 'undefined' &&
+  localStorage.getItem(TUTORIAL_STORAGE_KEY) === 'true';
 
 export const useAppStore = create<AppState>((set) => ({
   selectedModelId: 'bohr_atom',
-  selectedElementKey: 'C', // Carbon as default educational model
+  selectedElementKey: 'C', // Carbon as default balanced showcase
   selectedPartInfo: {
     id: 'nucleus',
     type: 'nucleus',
     elementKey: 'C',
-    title: `${ELEMENTS['C'].name} (${ELEMENTS['C'].symbol}) Nucleus`,
-    description: ELEMENTS['C'].blurb,
+    title: 'Carbon (C) Nucleus',
+    description: 'Z = 6 (6 Protons, 6 Neutrons). Mass: 12.011 u. The chemical basis of all known organic life.',
   },
   isModelPickerOpen: false,
 
@@ -85,12 +89,17 @@ export const useAppStore = create<AppState>((set) => ({
   isWebcamPreviewOpen: true,
   trackingWarning: null,
 
-  isTutorialOpen: !isTutorialDismissed,
+  isTutorialOpen: !hasCompletedTutorial,
   completedTutorialGestures: {},
 
   isPerfMeterOpen: true,
-  activeGestureLabel: 'READY // AWAITING INPUT',
-  fpsData: { renderFps: 60, trackingFps: 0, latencyMs: 0 },
+  activeGestureLabel: 'RAISE HAND IN FRONT OF WEBCAM TO INTERACT',
+  fpsData: {
+    renderFps: 60,
+    trackingFps: 0,
+    latencyMs: 0,
+    detectedHands: 0,
+  },
 
   devMode: isDevParam,
 
