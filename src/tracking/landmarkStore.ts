@@ -100,6 +100,7 @@ class LandmarkStore {
 
     hand.handedness = det.handedness;
     hand.lastActiveTimestamp = timestamp;
+    hand.poseResult.confidence = det.confidence;
 
     for (let i = 0; i < 21; i++) {
       const raw = det.landmarks[i];

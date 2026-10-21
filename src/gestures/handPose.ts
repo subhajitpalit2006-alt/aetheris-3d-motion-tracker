@@ -39,12 +39,21 @@ export function classifyHandPose(
   const middleCurled = isFingerCurled(12, 9, landmarks, refScale);
   const ringCurled = isFingerCurled(16, 13, landmarks, refScale);
   const pinkyCurled = isFingerCurled(20, 17, landmarks, refScale);
-
-  // 1. FIST evaluation (fingers curled into palm)
   const curledCount = (indexCurled ? 1 : 0) + (middleCurled ? 1 : 0) + (ringCurled ? 1 : 0) + (pinkyCurled ? 1 : 0);
-  const isFist = (fistCurlRatio < GESTURE_CONFIG.FIST_THRESHOLD || curledCount >= 3) && !indexExtended && !middleExtended;
 
-  if (isFist) {
+  // 1. PINCH evaluation with hysteresis
+  const pinchThreshold = wasPinching
+    ? GESTURE_CONFIG.PINCH_RELEASE_THRESHOLD
+    : GESTURE_CONFIG.PINCH_START_THRESHOLD;
+  const isPinching = pinchRatio < pinchThreshold;
+
+  // A true closed fist requires the index finger to be curled into the palm,
+  // with at least 3 fingers curled, neither index nor middle extended.
+  const isAllCurledFist = indexCurled && curledCount >= 3 && !indexExtended && !middleExtended;
+  const isFist = isAllCurledFist && (fistCurlRatio < GESTURE_CONFIG.FIST_THRESHOLD || !isPinching);
+
+  // If all fingers are tightly clenched into a ball, classify as FIST
+  if (isFist && (!isPinching || fistCurlRatio < 0.45)) {
     return {
       pose: 'FIST',
       referenceScale: refScale,
@@ -55,12 +64,7 @@ export function classifyHandPose(
     };
   }
 
-  // 2. PINCH evaluation with hysteresis (only when not in a closed fist)
-  const pinchThreshold = wasPinching
-    ? GESTURE_CONFIG.PINCH_RELEASE_THRESHOLD
-    : GESTURE_CONFIG.PINCH_START_THRESHOLD;
-  const isPinching = pinchRatio < pinchThreshold;
-
+  // 2. PINCH (Thumb tip + Index tip touching)
   if (isPinching) {
     return {
       pose: 'PINCH',
@@ -68,6 +72,18 @@ export function classifyHandPose(
       pinchRatio,
       fistCurlRatio,
       isIndexExtended: indexExtended,
+      confidence: 0.95,
+    };
+  }
+
+  // 3. FIST fallback (when fist criteria met and not pinching)
+  if (isFist) {
+    return {
+      pose: 'FIST',
+      referenceScale: refScale,
+      pinchRatio,
+      fistCurlRatio,
+      isIndexExtended: false,
       confidence: 0.95,
     };
   }

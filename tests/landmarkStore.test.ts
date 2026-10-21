@@ -33,6 +33,8 @@ describe('LandmarkStore Multi-Hand Continuity', () => {
     expect(landmarkStore.activeHandCount).toBe(2);
     expect(landmarkStore.hands[0].handedness).toBe('Right');
     expect(landmarkStore.hands[1].handedness).toBe('Left');
+    expect(landmarkStore.hands[0].poseResult.confidence).toBe(0.9);
+    expect(landmarkStore.hands[1].poseResult.confidence).toBe(0.9);
     expect(landmarkStore.hands[0].smoothedLandmarks[0].x).toBeCloseTo(0.8, 1);
     expect(landmarkStore.hands[1].smoothedLandmarks[0].x).toBeCloseTo(0.2, 1);
 
@@ -85,6 +87,7 @@ describe('LandmarkStore Multi-Hand Continuity', () => {
     // Hand 1 should stay assigned to Slot 1, and not steal Slot 0
     expect(landmarkStore.hands[1].handedness).toBe('Left');
     expect(landmarkStore.hands[1].smoothedLandmarks[0].x).toBeCloseTo(0.26, 1);
+    expect(landmarkStore.hands[1].poseResult.confidence).toBe(0.9);
     expect(landmarkStore.hands[0].poseResult.confidence).toBe(0);
   });
 });

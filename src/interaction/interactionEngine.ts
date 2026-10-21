@@ -48,6 +48,7 @@ class InteractionEngine {
   private grabbedInteractableId: string | null = null;
   private readonly _grabOffset = new THREE.Vector3();
   private readonly _lastHandPos = new THREE.Vector3();
+  private readonly _tempWorldDelta = new THREE.Vector3();
   private readonly _lastScreenPos = { x: 0, y: 0 };
 
   // Status throttling
@@ -327,18 +328,18 @@ class InteractionEngine {
 
         if (this.grabbedInteractableId) {
           // Apply drag to the specifically grabbed particle
-          const worldDelta = new THREE.Vector3().subVectors(this._cursorWorldPos, this._lastHandPos);
+          this._tempWorldDelta.subVectors(this._cursorWorldPos, this._lastHandPos);
           this._lastHandPos.copy(this._cursorWorldPos);
 
           if (this.grabbedInteractableId === 'nucleus') {
             // Move whole model when nucleus is grabbed
-            this._modelPosition.add(worldDelta);
+            this._modelPosition.add(this._tempWorldDelta);
             statusString = 'PINCH: MOVING ATOM NUCLEUS';
           } else {
             // Move specific subatomic part (electron)
             const target = this.getInteractableById(this.grabbedInteractableId);
             if (target && target.onDrag) {
-              target.onDrag(worldDelta);
+              target.onDrag(this._tempWorldDelta);
               statusString = `PINCH: DRAGGING ${target.info.title.toUpperCase()}`;
             }
           }

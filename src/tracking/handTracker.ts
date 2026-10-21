@@ -29,6 +29,7 @@ type MetricsCallback = (metrics: TrackingMetrics) => void;
 class HandTracker {
   private handLandmarker: HandLandmarker | null = null;
   private isRunning = false;
+  private isProcessing = false;
   private videoElement: HTMLVideoElement | null = null;
   private canvasElement: HTMLCanvasElement | null = null;
   private animationFrameId: number | null = null;
@@ -39,6 +40,7 @@ class HandTracker {
   private fpsWindowStart = performance.now();
   private currentTrackingFps = 0;
   private currentLatencyMs = 0;
+  private lastActiveHandCount = 0;
   private onMetricsUpdate: MetricsCallback | null = null;
   private lastProcessedTimestamp = 0;
 
@@ -59,9 +61,9 @@ class HandTracker {
         },
         runningMode: 'VIDEO',
         numHands: 2,
-        minHandDetectionConfidence: 0.20,
-        minHandPresenceConfidence: 0.20,
-        minTrackingConfidence: 0.20,
+        minHandDetectionConfidence: 0.15,
+        minHandPresenceConfidence: 0.15,
+        minTrackingConfidence: 0.15,
       });
       console.log('MediaPipe HandLandmarker initialized with CPU delegate (Full 2-Hand Support)');
     } catch (cpuError) {
@@ -73,9 +75,9 @@ class HandTracker {
         },
         runningMode: 'VIDEO',
         numHands: 2,
-        minHandDetectionConfidence: 0.20,
-        minHandPresenceConfidence: 0.20,
-        minTrackingConfidence: 0.20,
+        minHandDetectionConfidence: 0.15,
+        minHandPresenceConfidence: 0.15,
+        minTrackingConfidence: 0.15,
       });
       console.log('MediaPipe HandLandmarker initialized with GPU fallback');
     }
@@ -118,21 +120,22 @@ class HandTracker {
   }
 
   private processVideoFrame(timestamp: number): void {
-    if (!this.isRunning || !this.videoElement || !this.handLandmarker) return;
+    if (!this.isRunning || !this.videoElement || !this.handLandmarker || this.isProcessing) return;
 
     // Ensure video has active dimensions
     if (this.videoElement.videoWidth === 0 || this.videoElement.videoHeight === 0) {
       return;
     }
 
-    const startTime = performance.now();
-    let safeTimestamp = Math.round(timestamp);
-    if (safeTimestamp <= this.lastProcessedTimestamp) {
-      safeTimestamp = this.lastProcessedTimestamp + 1;
-    }
-    this.lastProcessedTimestamp = safeTimestamp;
-
+    this.isProcessing = true;
     try {
+      const startTime = performance.now();
+      let safeTimestamp = Math.round(timestamp);
+      if (safeTimestamp <= this.lastProcessedTimestamp) {
+        safeTimestamp = this.lastProcessedTimestamp + 1;
+      }
+      this.lastProcessedTimestamp = safeTimestamp;
+
       const results = this.handLandmarker.detectForVideo(this.videoElement, safeTimestamp);
 
       this.currentLatencyMs = Math.round(performance.now() - startTime);
@@ -161,16 +164,22 @@ class HandTracker {
       this.frameCount++;
       const now = performance.now();
       const elapsed = now - this.fpsWindowStart;
-      if (elapsed >= 500) {
-        this.currentTrackingFps = Math.round((this.frameCount * 1000) / elapsed);
-        this.frameCount = 0;
-        this.fpsWindowStart = now;
+      const currentActiveCount = landmarkStore.activeHandCount;
+      const handCountChanged = currentActiveCount !== this.lastActiveHandCount;
+      this.lastActiveHandCount = currentActiveCount;
+
+      if (elapsed >= 500 || handCountChanged) {
+        if (elapsed >= 500) {
+          this.currentTrackingFps = Math.round((this.frameCount * 1000) / elapsed);
+          this.frameCount = 0;
+          this.fpsWindowStart = now;
+        }
 
         if (this.onMetricsUpdate) {
           this.onMetricsUpdate({
             trackingFps: this.currentTrackingFps,
             latencyMs: this.currentLatencyMs,
-            detectedHands: detections.length,
+            detectedHands: currentActiveCount,
           });
         }
       }
@@ -181,6 +190,8 @@ class HandTracker {
       }
     } catch (err) {
       console.warn('Error during frame detection:', err);
+    } finally {
+      this.isProcessing = false;
     }
   }
 
@@ -249,6 +260,7 @@ class HandTracker {
 
   public stop(): void {
     this.isRunning = false;
+    this.isProcessing = false;
     if (this.videoElement && this.rVFCId !== null && 'cancelVideoFrameCallback' in this.videoElement) {
       (this.videoElement as any).cancelVideoFrameCallback(this.rVFCId);
       this.rVFCId = null;
