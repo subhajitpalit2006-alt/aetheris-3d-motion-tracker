@@ -8,6 +8,14 @@ import { GESTURE_CONFIG } from '../../config/gestureConfig';
 import { ModelInteractable } from '../types';
 import { interactionEngine } from '../../interaction/interactionEngine';
 
+// Pre-allocated temporary vectors to eliminate garbage collection
+const _tempCurWorld = new THREE.Vector3();
+const _tempTargetWorld = new THREE.Vector3();
+const _tempLocalDelta = new THREE.Vector3();
+const _tempSpringForce = new THREE.Vector3();
+const _tempDampingForce = new THREE.Vector3();
+const _tempAccel = new THREE.Vector3();
+
 // Seeded random / deterministic packing on sphere for nucleus nucleons
 function generateNucleonPositions(protons: number, neutrons: number, nucleonRadius: number): { pos: [number, number, number]; isProton: boolean }[] {
   const total = protons + neutrons;
@@ -51,10 +59,9 @@ export interface ElectronState {
   shellIndex: number;
   electronIndex: number;
   shellRadius: number;
-  baseAngle: number;
+  orbitAngle: number;
   meshRef: React.RefObject<THREE.Mesh>;
   dragOffset: THREE.Vector3;
-  dragFrozenNominal: THREE.Vector3;
   velocity: THREE.Vector3;
   isDragging: boolean;
 }
@@ -103,7 +110,7 @@ export const AtomModel: React.FC<{
   // Dynamic electron states with spring physics
   const electronsRef = useRef<ElectronState[]>([]);
 
-  // Setup electron references
+  // Setup electron references and register interactables
   useEffect(() => {
     const list: ElectronState[] = [];
     shellsData.forEach((shell) => {
@@ -113,10 +120,9 @@ export const AtomModel: React.FC<{
           shellIndex: shell.shellIndex,
           electronIndex: i,
           shellRadius: shell.radius,
-          baseAngle: (i / shell.count) * Math.PI * 2,
+          orbitAngle: (i / shell.count) * Math.PI * 2,
           meshRef: React.createRef<THREE.Mesh>(),
           dragOffset: new THREE.Vector3(),
-          dragFrozenNominal: new THREE.Vector3(),
           velocity: new THREE.Vector3(),
           isDragging: false,
         });
@@ -130,7 +136,7 @@ export const AtomModel: React.FC<{
         id: 'nucleus',
         worldPosition: new THREE.Vector3(0, 0, 0),
         radius: 1.0,
-        screenRadiusPx: 75,
+        screenRadiusPx: 85,
         info: {
           id: 'nucleus',
           type: 'nucleus',
@@ -142,11 +148,21 @@ export const AtomModel: React.FC<{
     ];
 
     list.forEach((el) => {
+      const shell = shellsData[el.shellIndex];
+      const initialNominal = new THREE.Vector3(
+        Math.cos(el.orbitAngle) * (shell?.radius ?? 1.5),
+        Math.sin(el.orbitAngle) * (shell?.radius ?? 1.5),
+        0
+      );
+      if (shell) {
+        initialNominal.applyEuler(new THREE.Euler(shell.tiltX, shell.tiltY, 0));
+      }
+
       interactables.push({
         id: el.id,
-        worldPosition: new THREE.Vector3(),
-        radius: 0.35,
-        screenRadiusPx: 45,
+        worldPosition: initialNominal,
+        radius: 0.45,
+        screenRadiusPx: 85, // Generous 85px interactive radius for effortless catching
         info: {
           id: el.id,
           type: 'electron',
@@ -155,7 +171,7 @@ export const AtomModel: React.FC<{
           electronIndex: el.electronIndex,
           charge: '-1 e',
           title: `Electron [Shell ${el.shellIndex + 1}]`,
-          description: `Elementary particle with negative charge (-1 e). Bound to ${element.symbol} nucleus by electromagnetic force.`,
+          description: `Elementary particle with negative elementary charge (-1 e). Bound in principal energy level n = ${el.shellIndex + 1} of ${element.name} (${element.symbol}).`,
         },
         onDrag: (worldDelta: THREE.Vector3) => {
           if (!el.isDragging) {
@@ -166,13 +182,12 @@ export const AtomModel: React.FC<{
           const mesh = el.meshRef.current;
           const parent = mesh?.parent;
           if (mesh && parent) {
-            const curWorld = new THREE.Vector3();
-            mesh.getWorldPosition(curWorld);
-            const targetWorld = curWorld.clone().add(worldDelta);
-            const localTarget = parent.worldToLocal(targetWorld);
-            const localCur = parent.worldToLocal(curWorld);
-            const localDelta = localTarget.sub(localCur);
-            el.dragOffset.add(localDelta);
+            mesh.getWorldPosition(_tempCurWorld);
+            _tempTargetWorld.copy(_tempCurWorld).add(worldDelta);
+            parent.worldToLocal(_tempTargetWorld);
+            parent.worldToLocal(_tempCurWorld);
+            _tempLocalDelta.subVectors(_tempTargetWorld, _tempCurWorld);
+            el.dragOffset.add(_tempLocalDelta);
           } else {
             el.dragOffset.add(worldDelta);
           }
@@ -187,7 +202,7 @@ export const AtomModel: React.FC<{
     if (onInteractablesReady) onInteractablesReady(interactables);
   }, [shellsData, element, onInteractablesReady]);
 
-  // Frame animation loop: orbits + spring return physics
+  // Frame animation loop: orbits + magnetic deceleration on hover + spring return physics
   useFrame((state, delta) => {
     const elapsed = state.clock.getElapsedTime();
 
@@ -197,38 +212,33 @@ export const AtomModel: React.FC<{
       nucleusGroupRef.current.rotation.x = elapsed * 0.1;
     }
 
+    const hoveredId = interactionEngine.hoveredId;
+    const lockedId = interactionEngine.lockedId;
+    const grabbedId = interactionEngine.grabbedId;
+
     // Update electron positions
     electronsRef.current.forEach((el) => {
       const shell = shellsData[el.shellIndex];
       if (!shell) return;
 
-      const currentAngle = el.baseAngle + elapsed * shell.speed;
-      const nominalX = Math.cos(currentAngle) * shell.radius;
-      const nominalY = Math.sin(currentAngle) * shell.radius;
-      const nominalZ = 0;
+      const isFocused = el.id === hoveredId || el.id === lockedId || el.id === grabbedId;
 
       if (el.isDragging) {
-        // While dragging: keep nominal stationary at the initial grasp angle so particle doesn't drift
-        // Position follows hand directly via dragOffset
+        // While dragging: orbital angle is frozen; position follows user hand
+        el.velocity.set(0, 0, 0);
       } else {
-        // When not dragging: update frozen reference position to current orbit position
-        // If transitioning from dragged to released, adjust dragOffset seamlessly
-        if (el.dragFrozenNominal.lengthSq() > 0) {
-          const shiftX = el.dragFrozenNominal.x - nominalX;
-          const shiftY = el.dragFrozenNominal.y - nominalY;
-          el.dragOffset.x += shiftX;
-          el.dragOffset.y += shiftY;
-        }
-        el.dragFrozenNominal.set(nominalX, nominalY, nominalZ);
+        // When not dragging:
+        // Focused electron decelerates to 5% speed so the reticle stays locked onto it effortlessly!
+        const speedMultiplier = isFocused ? 0.05 : 1.0;
+        el.orbitAngle += delta * shell.speed * speedMultiplier;
 
-        // Apply damped spring physics return to orbit
+        // Apply damped harmonic spring return to orbit if released from drag
         if (el.dragOffset.lengthSq() > 0.0001 || el.velocity.lengthSq() > 0.0001) {
-          // Damped harmonic oscillator: F = -k * x - c * v
-          const springForce = el.dragOffset.clone().multiplyScalar(-GESTURE_CONFIG.SPRING_STIFFNESS * 60);
-          const dampingForce = el.velocity.clone().multiplyScalar(-GESTURE_CONFIG.SPRING_DAMPING);
-          const accel = springForce.add(dampingForce);
+          _tempSpringForce.copy(el.dragOffset).multiplyScalar(-GESTURE_CONFIG.SPRING_STIFFNESS * 60);
+          _tempDampingForce.copy(el.velocity).multiplyScalar(-GESTURE_CONFIG.SPRING_DAMPING);
+          _tempAccel.addVectors(_tempSpringForce, _tempDampingForce);
 
-          el.velocity.addScaledVector(accel, delta);
+          el.velocity.addScaledVector(_tempAccel, delta);
           el.dragOffset.addScaledVector(el.velocity, delta * 30);
 
           if (el.dragOffset.lengthSq() < 0.0005 && el.velocity.lengthSq() < 0.0005) {
@@ -239,11 +249,14 @@ export const AtomModel: React.FC<{
       }
 
       if (el.meshRef.current) {
+        const nominalX = Math.cos(el.orbitAngle) * shell.radius;
+        const nominalY = Math.sin(el.orbitAngle) * shell.radius;
+
         // Final position = nominal orbit position + dragged spring offset
         el.meshRef.current.position.set(
-          el.dragFrozenNominal.x + el.dragOffset.x,
-          el.dragFrozenNominal.y + el.dragOffset.y,
-          el.dragFrozenNominal.z + el.dragOffset.z
+          nominalX + el.dragOffset.x,
+          nominalY + el.dragOffset.y,
+          el.dragOffset.z
         );
 
         // Update interactable world position for hit testing

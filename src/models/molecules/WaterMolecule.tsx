@@ -49,7 +49,7 @@ export const WaterMolecule: React.FC<{
         id: 'water_oxygen',
         worldPosition: new THREE.Vector3(0, 0, 0),
         radius: 0.8,
-        screenRadiusPx: 60,
+        screenRadiusPx: 85,
         info: {
           id: 'water_oxygen',
           type: 'nucleus',
@@ -62,7 +62,7 @@ export const WaterMolecule: React.FC<{
         id: 'water_h1',
         worldPosition: new THREE.Vector3(),
         radius: 0.5,
-        screenRadiusPx: 45,
+        screenRadiusPx: 80,
         info: {
           id: 'water_h1',
           type: 'nucleus',
@@ -91,7 +91,7 @@ export const WaterMolecule: React.FC<{
         id: 'water_h2',
         worldPosition: new THREE.Vector3(),
         radius: 0.5,
-        screenRadiusPx: 45,
+        screenRadiusPx: 80,
         info: {
           id: 'water_h2',
           type: 'nucleus',

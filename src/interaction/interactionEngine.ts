@@ -236,8 +236,9 @@ class InteractionEngine {
     );
     this.hoveredInteractableId = hitTest.hoveredId;
 
-    // Pointing Lock: Aiming directly at any particle locks it and displays educational info panel
-    if (activeHand && activePose?.pose === 'POINT') {
+    // Direct Catch & Pointing Lock:
+    // Moving the reticle over any particle catches it immediately and opens its educational info panel
+    if (activeHand) {
       if (this.hoveredInteractableId) {
         if (this.lockedInteractableId !== this.hoveredInteractableId) {
           this.lockedInteractableId = this.hoveredInteractableId;
@@ -246,7 +247,7 @@ class InteractionEngine {
             useAppStore.getState().setSelectedPartInfo(target.info);
           }
         }
-      } else if (hitTest.distance > GESTURE_CONFIG.OBJECT_SELECTION_RADIUS * 2.5) {
+      } else if (activePose?.pose === 'POINT' && hitTest.distance > GESTURE_CONFIG.OBJECT_SELECTION_RADIUS * 2.5) {
         // Pointing into empty space releases the lock
         this.lockedInteractableId = null;
       }
@@ -312,7 +313,19 @@ class InteractionEngine {
         this._rotVelocityY = 0;
         this._fistTrackingActive = false;
 
-        const candidateTargetId = this.lockedInteractableId || this.hoveredInteractableId;
+        let candidateTargetId = this.lockedInteractableId || this.hoveredInteractableId;
+
+        // Magnetic Proximity Catch: If not directly locked/hovered, grab the nearest particle within 120px
+        if (!candidateTargetId) {
+          let bestDist = 120;
+          for (const item of screenInteractables) {
+            const d = Math.hypot(this._cursorScreenPos.x - item.screenX, this._cursorScreenPos.y - item.screenY);
+            if (d < bestDist) {
+              bestDist = d;
+              candidateTargetId = item.id;
+            }
+          }
+        }
 
         if (!this.grabbedInteractableId) {
           if (candidateTargetId) {
@@ -331,7 +344,7 @@ class InteractionEngine {
           this._tempWorldDelta.subVectors(this._cursorWorldPos, this._lastHandPos);
           this._lastHandPos.copy(this._cursorWorldPos);
 
-          if (this.grabbedInteractableId === 'nucleus') {
+          if (this.grabbedInteractableId === 'nucleus' || this.grabbedInteractableId === 'water_oxygen') {
             // Move whole model when nucleus is grabbed
             this._modelPosition.add(this._tempWorldDelta);
             statusString = 'PINCH: MOVING ATOM NUCLEUS';
@@ -344,7 +357,7 @@ class InteractionEngine {
             }
           }
         } else {
-          statusString = 'PINCH: POINT AT AN ELECTRON OR NUCLEUS FIRST TO GRAB';
+          statusString = 'MOVE RETICLE CLOSER TO AN ELECTRON TO PINCH';
         }
       } else {
         // Released pinch
@@ -436,20 +449,20 @@ class InteractionEngine {
           if (this.lockedInteractableId) {
             const item = this.getInteractableById(this.lockedInteractableId);
             const title = item ? item.info.title.toUpperCase() : 'PART';
-            if (this.lockedInteractableId === 'nucleus') {
-              statusString = `LOCKED: ${title} // PINCH TO MOVE ATOM • FIST TO ROTATE`;
+            if (this.lockedInteractableId === 'nucleus' || this.lockedInteractableId === 'water_oxygen') {
+              statusString = `CAUGHT: ${title} // PINCH TO MOVE ATOM • FIST TO ROTATE`;
             } else {
-              statusString = `LOCKED: ${title} // PINCH TO DRAG • FIST TO ROTATE`;
+              statusString = `CAUGHT: ${title} // PINCH TO DRAG • FIST TO ROTATE`;
             }
           } else if (isHand0Valid && isHand1Valid) {
             statusString = 'DUAL HANDS DETECTED // PINCH BOTH TO SCALE';
-          } else if (activeState === 'HOVER' && this.hoveredInteractableId) {
+          } else if (this.hoveredInteractableId) {
             const item = this.getInteractableById(this.hoveredInteractableId);
-            statusString = `HOVERING: ${item ? item.info.title.toUpperCase() : 'PART'} // POINT TO LOCK`;
+            statusString = `HOVERING: ${item ? item.info.title.toUpperCase() : 'PART'} // PINCH TO DRAG`;
           } else if (activePose?.pose === 'POINT') {
-            statusString = 'POINTING: MOVE CURSOR OVER AN ATOM OR ELECTRON TO LOCK';
+            statusString = 'POINTING: MOVE RETICLE OVER AN ELECTRON TO CATCH';
           } else if (activeHand) {
-            statusString = 'HAND DETECTED // POINT TO LOCK • FIST TO ROTATE';
+            statusString = 'HAND DETECTED // MOVE OVER AN ELECTRON TO CATCH • FIST TO ROTATE';
           } else {
             statusString = 'RAISE HAND IN FRONT OF WEBCAM TO INTERACT';
           }

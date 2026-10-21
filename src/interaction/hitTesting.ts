@@ -31,6 +31,7 @@ export function hitTestInteractables(
   let nearestId: string | null = null;
   let nearestDist = Infinity;
   let currentTargetDist = Infinity;
+  let currentTargetRadius = hoverRadius;
 
   for (const item of interactables) {
     const d = distance2D(cursorScreenPos.x, cursorScreenPos.y, item.screenX, item.screenY);
@@ -38,6 +39,7 @@ export function hitTestInteractables(
 
     if (item.id === currentHoverId) {
       currentTargetDist = d;
+      currentTargetRadius = effectiveRadius;
     }
 
     if (d < effectiveRadius && d < nearestDist) {
@@ -48,7 +50,7 @@ export function hitTestInteractables(
 
   // If we already have a hovered item, give it hysteresis priority
   if (currentHoverId !== null) {
-    const maxDropDistance = hoverRadius * hysteresisFactor;
+    const maxDropDistance = currentTargetRadius * hysteresisFactor;
     // If the currently hovered item is still within the extended hysteresis boundary
     // and no other target is substantially closer (at least 20px closer), keep it!
     if (currentTargetDist <= maxDropDistance) {
