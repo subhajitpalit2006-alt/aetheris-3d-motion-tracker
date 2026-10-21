@@ -156,7 +156,6 @@ export const WebcamOverlay: React.FC<{
             width: '100%',
             height: '100%',
             objectFit: 'cover',
-            transform: 'scaleX(-1)', // Mirrored skeleton overlay
             pointerEvents: 'none',
           }}
         />

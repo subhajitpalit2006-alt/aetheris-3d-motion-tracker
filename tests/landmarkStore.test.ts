@@ -90,4 +90,18 @@ describe('LandmarkStore Multi-Hand Continuity', () => {
     expect(landmarkStore.hands[1].poseResult.confidence).toBe(0.9);
     expect(landmarkStore.hands[0].poseResult.confidence).toBe(0);
   });
+
+  it('assigns single cold Left hand detection directly to slot 1', () => {
+    const handLeft: RawHandDetection = {
+      handedness: 'Left',
+      landmarks: createDummyLandmarks(0.2, 0.5),
+      confidence: 0.9,
+    };
+    landmarkStore.updateDetections([handLeft], 1000);
+
+    expect(landmarkStore.activeHandCount).toBe(1);
+    expect(landmarkStore.hands[1].handedness).toBe('Left');
+    expect(landmarkStore.hands[1].poseResult.confidence).toBe(0.9);
+    expect(landmarkStore.hands[0].poseResult.confidence).toBe(0);
+  });
 });

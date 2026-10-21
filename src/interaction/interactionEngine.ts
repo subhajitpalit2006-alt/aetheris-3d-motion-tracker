@@ -50,6 +50,7 @@ class InteractionEngine {
   private readonly _lastHandPos = new THREE.Vector3();
   private readonly _tempWorldDelta = new THREE.Vector3();
   private readonly _lastScreenPos = { x: 0, y: 0 };
+  private _lastActiveHandIdx: 0 | 1 = 0;
 
   // Status throttling
   private lastStatusUpdateMs = 0;
@@ -154,7 +155,7 @@ class InteractionEngine {
         hand0.smoothedLandmarks[9].y,
         screenWidth,
         screenHeight,
-        true
+        false
       );
       hand0.isEngagedWithModel = isHandEngagedWithModel(handCenterScreen, this._modelScreenPos);
     }
@@ -164,7 +165,7 @@ class InteractionEngine {
         hand1.smoothedLandmarks[9].y,
         screenWidth,
         screenHeight,
-        true
+        false
       );
       hand1.isEngagedWithModel = isHandEngagedWithModel(handCenterScreen, this._modelScreenPos);
     }
@@ -178,20 +179,34 @@ class InteractionEngine {
 
     // 5. Select active single-hand interaction driver:
     // If only one hand is present, use that hand!
-    // If both are present, prioritize whichever hand is actively pointing or pinching, else default to Hand 0
+    // If both are present, prioritize whichever hand is actively gesturing (POINT, PINCH, FIST)
     let activeHand: HandTrackingData | null = null;
     let activeHandIdx: 0 | 1 = 0;
     let activePose: SingleHandPoseResult | null = null;
 
     if (isHand0Valid && isHand1Valid) {
-      if ((pose1?.pose === 'POINT' || pose1?.pose === 'PINCH') && pose0?.pose !== 'POINT' && pose0?.pose !== 'PINCH') {
+      const isGesturing0 = pose0?.pose === 'POINT' || pose0?.pose === 'PINCH' || pose0?.pose === 'FIST';
+      const isGesturing1 = pose1?.pose === 'POINT' || pose1?.pose === 'PINCH' || pose1?.pose === 'FIST';
+
+      if (isGesturing1 && !isGesturing0) {
         activeHand = hand1;
         activeHandIdx = 1;
         activePose = pose1;
-      } else {
+      } else if (isGesturing0 && !isGesturing1) {
         activeHand = hand0;
         activeHandIdx = 0;
         activePose = pose0;
+      } else {
+        // Retain the actively used hand to prevent jumping back and forth
+        if (this._lastActiveHandIdx === 1) {
+          activeHand = hand1;
+          activeHandIdx = 1;
+          activePose = pose1;
+        } else {
+          activeHand = hand0;
+          activeHandIdx = 0;
+          activePose = pose0;
+        }
       }
     } else if (isHand0Valid) {
       activeHand = hand0;
@@ -203,10 +218,14 @@ class InteractionEngine {
       activePose = pose1;
     }
 
+    if (activeHand) {
+      this._lastActiveHandIdx = activeHandIdx;
+    }
+
     // 6. Update screen cursor and 3D world position from active hand
     if (activeHand) {
       const tip8 = activeHand.smoothedLandmarks[8];
-      const sp = projectNormalizedToScreen(tip8.x, tip8.y, screenWidth, screenHeight, true);
+      const sp = projectNormalizedToScreen(tip8.x, tip8.y, screenWidth, screenHeight, false);
       this._targetCursorScreenPos.x = sp.x;
       this._targetCursorScreenPos.y = sp.y;
 
@@ -276,11 +295,11 @@ class InteractionEngine {
 
     // 9. Two-hand scale evaluation (Deliberate two-hand mode)
     const pinchPoint0 = isHand0Valid && (state0 === 'PINCH_ACTIVE' || pose0?.pose === 'PINCH')
-      ? projectNormalizedToScreen(hand0.smoothedLandmarks[8].x, hand0.smoothedLandmarks[8].y, screenWidth, screenHeight, true)
+      ? projectNormalizedToScreen(hand0.smoothedLandmarks[8].x, hand0.smoothedLandmarks[8].y, screenWidth, screenHeight, false)
       : null;
 
     const pinchPoint1 = isHand1Valid && (state1 === 'PINCH_ACTIVE' || pose1?.pose === 'PINCH')
-      ? projectNormalizedToScreen(hand1.smoothedLandmarks[8].x, hand1.smoothedLandmarks[8].y, screenWidth, screenHeight, true)
+      ? projectNormalizedToScreen(hand1.smoothedLandmarks[8].x, hand1.smoothedLandmarks[8].y, screenWidth, screenHeight, false)
       : null;
 
     const twoHandResult = this.twoHandTracker.update(
@@ -374,14 +393,14 @@ class InteractionEngine {
         const isFist1 = isHand1Valid && state1 === 'FIST_ROTATE';
 
         if (isFist0 || isFist1) {
-          // Track fist movement using the active fist hand's knuckle center (middle MCP landmark 9)
-          const fistHand = isFist0 ? hand0 : hand1;
+          // Track fist movement using the active hand's fist
+          const fistHand = (activeHandIdx === 1 && isFist1) ? hand1 : (isFist0 ? hand0 : hand1);
           const fistScreen = projectNormalizedToScreen(
             fistHand.smoothedLandmarks[9].x,
             fistHand.smoothedLandmarks[9].y,
             screenWidth,
             screenHeight,
-            true
+            false
           );
           const currentScreenX = fistScreen.x;
           const currentScreenY = fistScreen.y;

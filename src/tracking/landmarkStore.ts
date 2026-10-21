@@ -132,17 +132,20 @@ class LandmarkStore {
 
       let targetSlot: 0 | 1 = 0;
 
-      if (!slot0Warm && slot1Warm) {
-        // Slot 1 is the actively tracked hand; route detection to Slot 1
-        targetSlot = 1;
-      } else if (slot0Warm && slot1Warm) {
+      if (slot0Warm && slot1Warm) {
         // Both were active: choose slot with lowest matching cost
         const cost0 = this.computeMatchCost(det, this.hands[0], timestamp);
         const cost1 = this.computeMatchCost(det, this.hands[1], timestamp);
         targetSlot = cost1 < cost0 ? 1 : 0;
-      } else {
-        // Default to Slot 0
+      } else if (!slot0Warm && slot1Warm) {
+        // Slot 1 is the actively tracked hand; route detection to Slot 1
+        targetSlot = 1;
+      } else if (slot0Warm && !slot1Warm) {
+        // Slot 0 is the actively tracked hand; route detection to Slot 0
         targetSlot = 0;
+      } else {
+        // Both cold: match by handedness (Left -> Slot 1, Right -> Slot 0)
+        targetSlot = det.handedness === 'Left' ? 1 : 0;
       }
 
       this.applyDetectionToSlot(det, targetSlot, timestamp);

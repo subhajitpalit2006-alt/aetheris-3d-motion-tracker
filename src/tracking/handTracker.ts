@@ -32,6 +32,8 @@ class HandTracker {
   private isProcessing = false;
   private videoElement: HTMLVideoElement | null = null;
   private canvasElement: HTMLCanvasElement | null = null;
+  private mirrorCanvas: HTMLCanvasElement = document.createElement('canvas');
+  private mirrorCtx: CanvasRenderingContext2D | null = null;
   private animationFrameId: number | null = null;
   private rVFCId: number | null = null;
 
@@ -136,7 +138,25 @@ class HandTracker {
       }
       this.lastProcessedTimestamp = safeTimestamp;
 
-      const results = this.handLandmarker.detectForVideo(this.videoElement, safeTimestamp);
+      const vw = this.videoElement.videoWidth;
+      const vh = this.videoElement.videoHeight;
+      if (this.mirrorCanvas.width !== vw || this.mirrorCanvas.height !== vh) {
+        this.mirrorCanvas.width = vw;
+        this.mirrorCanvas.height = vh;
+      }
+
+      if (!this.mirrorCtx) {
+        this.mirrorCtx = this.mirrorCanvas.getContext('2d');
+      }
+
+      if (this.mirrorCtx) {
+        this.mirrorCtx.save();
+        this.mirrorCtx.scale(-1, 1);
+        this.mirrorCtx.drawImage(this.videoElement, -vw, 0, vw, vh);
+        this.mirrorCtx.restore();
+      }
+
+      const results = this.handLandmarker.detectForVideo(this.mirrorCanvas, safeTimestamp);
 
       this.currentLatencyMs = Math.round(performance.now() - startTime);
 
@@ -254,7 +274,8 @@ class HandTracker {
       const wrist = landmarks[0];
       ctx.fillStyle = handColor;
       ctx.font = 'bold 11px system-ui, sans-serif';
-      ctx.fillText(d === 0 ? 'HAND 1' : 'HAND 2', wrist.x * w - 18, wrist.y * h + 18);
+      const label = `${detections[d].handedness.toUpperCase()} HAND`;
+      ctx.fillText(label, wrist.x * w - 24, wrist.y * h + 18);
     }
   }
 

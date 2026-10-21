@@ -133,7 +133,7 @@ export function projectNormalizedToScreen(
   normY: number,
   screenWidth: number,
   screenHeight: number,
-  mirrorX = true
+  mirrorX = false
 ): { x: number; y: number } {
   const x = mirrorX ? (1.0 - normX) * screenWidth : normX * screenWidth;
   const y = normY * screenHeight;
