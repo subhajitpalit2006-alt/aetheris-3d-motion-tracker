@@ -5,7 +5,7 @@ export const GestureStatus: React.FC = () => {
   const activeGestureLabel = useAppStore((state) => state.activeGestureLabel);
   const cameraStatus = useAppStore((state) => state.cameraStatus);
 
-  if (cameraStatus !== 'granted') {
+  if (cameraStatus !== 'granted' && cameraStatus !== 'mouse') {
     return (
       <div
         style={{
@@ -29,18 +29,19 @@ export const GestureStatus: React.FC = () => {
             display: 'flex',
             alignItems: 'center',
             gap: 8,
+            whiteSpace: 'nowrap',
           }}
         >
           <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#64748b' }} />
-          <span>CAMERA INACTIVE // USE MOUSE TO ORBIT &amp; ZOOM</span>
+          <span>CAMERA INACTIVE // ENABLE CAMERA OR EXPLORE WITH MOUSE</span>
         </div>
       </div>
     );
   }
 
-  // Determine accent color based on active gesture
+  // Determine accent color based on active gesture or mouse interaction
   let accentColor = '#00f0ff';
-  if (activeGestureLabel.includes('PINCH')) {
+  if (activeGestureLabel.includes('PINCH') || activeGestureLabel.includes('DRAGGING') || activeGestureLabel.includes('MOVING')) {
     accentColor = '#ffaa00';
   } else if (activeGestureLabel.includes('FIST')) {
     accentColor = '#38bdf8';

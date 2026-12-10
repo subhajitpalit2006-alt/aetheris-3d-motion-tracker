@@ -51,6 +51,8 @@ export const HowToInteract: React.FC = () => {
         style={{
           maxWidth: 620,
           width: '100%',
+          maxHeight: '90vh',
+          overflowY: 'auto',
           borderRadius: 12,
           padding: '24px',
           display: 'flex',
@@ -106,9 +108,9 @@ export const HowToInteract: React.FC = () => {
         </div>
 
         {/* Footer */}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 6 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, marginTop: 6 }}>
           <span style={{ fontSize: 11, color: '#64748b' }}>
-            Note: All computer vision calculations execute 100% locally on your device.
+            All computer vision runs 100% locally. Mouse Mode also supports orbiting, zooming, clicking, and dragging particles.
           </span>
           <button
             className="tech-button"

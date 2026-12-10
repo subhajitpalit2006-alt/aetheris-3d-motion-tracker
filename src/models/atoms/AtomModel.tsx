@@ -82,12 +82,11 @@ export const AtomModel: React.FC<{
     return generateNucleonPositions(element.protons, element.neutrons, SCENE_CONFIG.ATOM.NUCLEON_RADIUS);
   }, [element.protons, element.neutrons]);
 
-  // Compute shells and electron distribution
+  // Compute shells, electron distribution, and cached orbit line meshes
   const shellsData = useMemo(() => {
     return element.shells.map((count, sIdx) => {
       const radius = SCENE_CONFIG.ATOM.BASE_SHELL_RADIUS + sIdx * SCENE_CONFIG.ATOM.SHELL_SPACING;
       const speed = (SCENE_CONFIG.ATOM.ORBIT_SPEED_BASE / Math.sqrt(sIdx + 1));
-      // Ring geometry
       const points: THREE.Vector3[] = [];
       const segments = 64;
       for (let i = 0; i <= segments; i++) {
@@ -95,6 +94,12 @@ export const AtomModel: React.FC<{
         points.push(new THREE.Vector3(Math.cos(theta) * radius, Math.sin(theta) * radius, 0));
       }
       const ringGeometry = new THREE.BufferGeometry().setFromPoints(points);
+      const ringMaterial = new THREE.LineBasicMaterial({
+        color: SCENE_CONFIG.ATOM.ORBIT_LINE_COLOR,
+        transparent: true,
+        opacity: SCENE_CONFIG.ATOM.ORBIT_LINE_OPACITY,
+      });
+      const lineMesh = new THREE.Line(ringGeometry, ringMaterial);
 
       return {
         shellIndex: sIdx,
@@ -102,17 +107,26 @@ export const AtomModel: React.FC<{
         radius,
         speed,
         ringGeometry,
+        ringMaterial,
+        lineMesh,
         tiltX: (sIdx * 0.45) % Math.PI,
         tiltY: (sIdx * 0.35) % Math.PI,
       };
     });
   }, [element.shells]);
 
-  // Dynamic electron states with spring physics
-  const electronsRef = useRef<ElectronState[]>([]);
-
-  // Setup electron references and register interactables
+  // Dispose Three.js ring geometries/materials when element shells change or unmount
   useEffect(() => {
+    return () => {
+      shellsData.forEach((shell) => {
+        shell.ringGeometry.dispose();
+        shell.ringMaterial.dispose();
+      });
+    };
+  }, [shellsData]);
+
+  // Dynamic electron states computed synchronously with shellsData so renders stay exact
+  const electrons = useMemo<ElectronState[]>(() => {
     const list: ElectronState[] = [];
     shellsData.forEach((shell) => {
       for (let i = 0; i < shell.count; i++) {
@@ -129,9 +143,15 @@ export const AtomModel: React.FC<{
         });
       }
     });
-    electronsRef.current = list;
+    return list;
+  }, [shellsData]);
 
-    // Register interactables with interactionEngine
+  const electronsRef = useRef<ElectronState[]>(electrons);
+  electronsRef.current = electrons;
+
+  // Register interactables with interactionEngine
+  useEffect(() => {
+    const list = electrons;
     const interactables: ModelInteractable[] = [
       {
         id: 'nucleus',
@@ -215,7 +235,7 @@ export const AtomModel: React.FC<{
 
     interactionEngine.setInteractables(interactables);
     if (onInteractablesReady) onInteractablesReady(interactables);
-  }, [shellsData, element, onInteractablesReady]);
+  }, [electrons, shellsData, element, onInteractablesReady]);
 
   // Frame animation loop: orbits + magnetic deceleration on hover + spring return physics
   useFrame((state, delta) => {
@@ -322,51 +342,40 @@ export const AtomModel: React.FC<{
 
       {/* 2. Electron Shells & Orbiting Electrons */}
       <group ref={orbitGroupRef}>
-        {shellsData.map((shell) => {
-          const lineMesh = new THREE.Line(
-            shell.ringGeometry,
-            new THREE.LineBasicMaterial({
-              color: SCENE_CONFIG.ATOM.ORBIT_LINE_COLOR,
-              transparent: true,
-              opacity: SCENE_CONFIG.ATOM.ORBIT_LINE_OPACITY,
-            })
-          );
+        {shellsData.map((shell) => (
+          <group
+            key={shell.shellIndex}
+            rotation={[shell.tiltX, shell.tiltY, 0]}
+          >
+            {/* Thin glowing orbit ring line */}
+            <primitive object={shell.lineMesh} />
 
-          return (
-            <group
-              key={shell.shellIndex}
-              rotation={[shell.tiltX, shell.tiltY, 0]}
-            >
-              {/* Thin glowing orbit ring line */}
-              <primitive object={lineMesh} />
-
-              {/* Orbiting electrons */}
-              {electronsRef.current
-                .filter((e) => e.shellIndex === shell.shellIndex)
-                .map((el) => (
-                  <mesh key={el.id} ref={el.meshRef}>
-                    <sphereGeometry args={[SCENE_CONFIG.ATOM.ELECTRON_RADIUS, 16, 16]} />
-                    <meshStandardMaterial
-                      color={SCENE_CONFIG.ATOM.ELECTRON_COLOR}
-                      emissive={SCENE_CONFIG.ATOM.ELECTRON_COLOR}
-                      emissiveIntensity={1.2}
-                      roughness={0.1}
-                      metalness={0.6}
+            {/* Orbiting electrons */}
+            {electrons
+              .filter((e) => e.shellIndex === shell.shellIndex)
+              .map((el) => (
+                <mesh key={el.id} ref={el.meshRef}>
+                  <sphereGeometry args={[SCENE_CONFIG.ATOM.ELECTRON_RADIUS, 16, 16]} />
+                  <meshStandardMaterial
+                    color={SCENE_CONFIG.ATOM.ELECTRON_COLOR}
+                    emissive={SCENE_CONFIG.ATOM.ELECTRON_COLOR}
+                    emissiveIntensity={1.2}
+                    roughness={0.1}
+                    metalness={0.6}
+                  />
+                  {/* Subtle outer halo */}
+                  <mesh scale={1.8}>
+                    <sphereGeometry args={[SCENE_CONFIG.ATOM.ELECTRON_RADIUS, 8, 8]} />
+                    <meshBasicMaterial
+                      color="#ffffff"
+                      transparent
+                      opacity={0.35}
                     />
-                    {/* Subtle outer halo */}
-                    <mesh scale={1.8}>
-                      <sphereGeometry args={[SCENE_CONFIG.ATOM.ELECTRON_RADIUS, 8, 8]} />
-                      <meshBasicMaterial
-                        color="#ffffff"
-                        transparent
-                        opacity={0.35}
-                      />
-                    </mesh>
                   </mesh>
-                ))}
-            </group>
-          );
-        })}
+                </mesh>
+              ))}
+          </group>
+        ))}
       </group>
     </group>
   );

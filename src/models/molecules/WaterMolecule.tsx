@@ -1,4 +1,4 @@
-import React, { useRef, useEffect } from 'react';
+import React, { useRef, useEffect, useMemo } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { ModelInteractable } from '../types';
@@ -10,6 +10,18 @@ const BOND_ANGLE_RAD = (104.45 * Math.PI) / 180;
 const HALF_ANGLE = BOND_ANGLE_RAD / 2;
 const EQUILIBRIUM_BOND_LENGTH = 1.35;
 
+// Equilibrium offsets relative to Oxygen at origin
+const h1Nominal = new THREE.Vector3(
+  Math.sin(HALF_ANGLE) * EQUILIBRIUM_BOND_LENGTH,
+  -Math.cos(HALF_ANGLE) * EQUILIBRIUM_BOND_LENGTH,
+  0
+);
+const h2Nominal = new THREE.Vector3(
+  -Math.sin(HALF_ANGLE) * EQUILIBRIUM_BOND_LENGTH,
+  -Math.cos(HALF_ANGLE) * EQUILIBRIUM_BOND_LENGTH,
+  0
+);
+
 export const WaterMolecule: React.FC<{
   modelRef: React.RefObject<THREE.Group>;
   onInteractablesReady?: (interactables: ModelInteractable[]) => void;
@@ -20,18 +32,6 @@ export const WaterMolecule: React.FC<{
 
   const bondLine1Ref = useRef<THREE.Line>(null);
   const bondLine2Ref = useRef<THREE.Line>(null);
-
-  // Equilibrium offsets relative to Oxygen at origin
-  const h1Nominal = new THREE.Vector3(
-    Math.sin(HALF_ANGLE) * EQUILIBRIUM_BOND_LENGTH,
-    -Math.cos(HALF_ANGLE) * EQUILIBRIUM_BOND_LENGTH,
-    0
-  );
-  const h2Nominal = new THREE.Vector3(
-    -Math.sin(HALF_ANGLE) * EQUILIBRIUM_BOND_LENGTH,
-    -Math.cos(HALF_ANGLE) * EQUILIBRIUM_BOND_LENGTH,
-    0
-  );
 
   // Spring physics displacement and velocities for H1 and H2
   const h1Offset = useRef(new THREE.Vector3());
@@ -198,10 +198,27 @@ export const WaterMolecule: React.FC<{
     }
   });
 
-  // Reusable line geometries for bonds
-  const lineGeom1 = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), h1Nominal]);
-  const lineGeom2 = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), h2Nominal]);
-  const bondMat = new THREE.LineBasicMaterial({ color: '#00f0ff', transparent: true, opacity: 0.6 });
+  // Reusable line meshes & GPU resources for bonds
+  const { bondLine1, bondLine2, lineGeom1, lineGeom2, bondMat } = useMemo(() => {
+    const g1 = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), h1Nominal]);
+    const g2 = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), h2Nominal]);
+    const mat = new THREE.LineBasicMaterial({ color: '#00f0ff', transparent: true, opacity: 0.6 });
+    return {
+      lineGeom1: g1,
+      lineGeom2: g2,
+      bondMat: mat,
+      bondLine1: new THREE.Line(g1, mat),
+      bondLine2: new THREE.Line(g2, mat),
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      lineGeom1.dispose();
+      lineGeom2.dispose();
+      bondMat.dispose();
+    };
+  }, [lineGeom1, lineGeom2, bondMat]);
 
   return (
     <group ref={modelRef}>
@@ -242,8 +259,8 @@ export const WaterMolecule: React.FC<{
       </mesh>
 
       {/* Polar Covalent Bond Lines */}
-      <primitive object={new THREE.Line(lineGeom1, bondMat)} ref={bondLine1Ref} />
-      <primitive object={new THREE.Line(lineGeom2, bondMat)} ref={bondLine2Ref} />
+      <primitive object={bondLine1} ref={bondLine1Ref} />
+      <primitive object={bondLine2} ref={bondLine2Ref} />
     </group>
   );
 };

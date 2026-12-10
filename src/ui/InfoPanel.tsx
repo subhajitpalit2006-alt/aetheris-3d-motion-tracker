@@ -24,7 +24,8 @@ export const InfoPanel: React.FC = () => {
 
   if (!selectedPartInfo) return null;
 
-  const element = ELEMENTS[selectedElementKey] || ELEMENTS['C'];
+  const element = ELEMENTS[selectedPartInfo.elementKey || selectedElementKey] || ELEMENTS['C'];
+  const isMoleculePart = selectedPartInfo.id.startsWith('water_');
   const isNucleus = selectedPartInfo.type === 'nucleus';
 
   // Desktop (right floating card) vs Mobile (bottom drawer sheet)
@@ -96,7 +97,24 @@ export const InfoPanel: React.FC = () => {
       {/* Body content */}
       {!isCollapsed && (
         <div style={{ padding: '14px', overflowY: 'auto', maxHeight: isMobile ? '35vh' : 'calc(100vh - 200px)' }}>
-          {isNucleus ? (
+          {isMoleculePart ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ background: 'rgba(0, 240, 255, 0.08)', padding: '8px 10px', borderRadius: 4, border: '1px solid rgba(0, 240, 255, 0.2)' }}>
+                <div style={{ color: '#00f0ff', fontSize: 10 }}>MOLECULAR COMPONENT</div>
+                <div style={{ color: '#ffffff', fontSize: 13, fontWeight: 700 }}>
+                  H₂O • Polar Covalent Bond (104.5°)
+                </div>
+              </div>
+
+              <p style={{ fontSize: 12, lineHeight: 1.5, color: '#cbd5e1', margin: 0 }}>
+                {selectedPartInfo.description}
+              </p>
+
+              <div style={{ fontSize: 11, color: '#94a3b8', fontStyle: 'italic', background: 'rgba(0,0,0,0.2)', padding: '6px 8px', borderRadius: 4 }}>
+                💡 Tip: Pinch or click-drag Hydrogen atoms to stretch the bond; drag Oxygen to move the whole molecule!
+              </div>
+            </div>
+          ) : isNucleus ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               {/* Element Key Metrics Grid */}
               <div

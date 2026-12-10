@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { ELEMENTS } from '../data/elements';
 
-export type CameraStatus = 'prompt' | 'granted' | 'denied' | 'error' | 'unsupported';
+export type CameraStatus = 'prompt' | 'granted' | 'mouse' | 'denied' | 'error' | 'unsupported';
 
 export interface SelectedPartInfo {
   id: string;
@@ -42,6 +42,7 @@ interface AppState {
   isPerfMeterOpen: boolean;
   activeGestureLabel: string;
   fpsData: FpsData;
+  orbitResetCount: number;
 
   // Developer Mouse Interaction Fallback (?dev=1)
   devMode: boolean;
@@ -60,6 +61,7 @@ interface AppState {
   setPerfMeterOpen: (open: boolean) => void;
   setActiveGestureLabel: (label: string) => void;
   setFpsData: (data: FpsData) => void;
+  triggerOrbitReset: () => void;
 }
 
 const TUTORIAL_STORAGE_KEY = 'aetheris_tutorial_completed';
@@ -100,6 +102,7 @@ export const useAppStore = create<AppState>((set) => ({
     latencyMs: 0,
     detectedHands: 0,
   },
+  orbitResetCount: 0,
 
   devMode: isDevParam,
 
@@ -139,4 +142,5 @@ export const useAppStore = create<AppState>((set) => ({
   setPerfMeterOpen: (isPerfMeterOpen) => set({ isPerfMeterOpen }),
   setActiveGestureLabel: (activeGestureLabel) => set({ activeGestureLabel }),
   setFpsData: (fpsData) => set({ fpsData }),
+  triggerOrbitReset: () => set((state) => ({ orbitResetCount: state.orbitResetCount + 1 })),
 }));

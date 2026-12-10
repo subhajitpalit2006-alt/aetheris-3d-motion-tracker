@@ -7,6 +7,7 @@ const _tempTarget = new THREE.Vector3();
 const _tempOrigin = new THREE.Vector3();
 const _tempDirection = new THREE.Vector3();
 const _tempWorldProj = new THREE.Vector3();
+const _tempCamNormal = new THREE.Vector3();
 
 /**
  * Converts screen pixel coordinates into Normalized Device Coordinates (NDC) [-1..1].
@@ -49,6 +50,35 @@ export function unprojectToWorldPlane(
   } else {
     // Parallel fallback
     result.set(ndcX * 4, ndcY * 4, targetZ);
+  }
+
+  return result;
+}
+
+/**
+ * Unprojects NDC coordinates onto a plane facing the camera through coplanarPoint.
+ * Ensures mouse dragging works accurately regardless of OrbitControls camera angle.
+ */
+export function unprojectToCameraPlane(
+  ndcX: number,
+  ndcY: number,
+  camera: THREE.Camera,
+  coplanarPoint: THREE.Vector3,
+  outVector?: THREE.Vector3
+): THREE.Vector3 {
+  const result = outVector || new THREE.Vector3();
+
+  _tempOrigin.setFromMatrixPosition(camera.matrixWorld);
+  _tempDirection.set(ndcX, ndcY, 0.5).unproject(camera).sub(_tempOrigin).normalize();
+  camera.getWorldDirection(_tempCamNormal);
+
+  _tempRay.set(_tempOrigin, _tempDirection);
+  _tempPlane.setFromNormalAndCoplanarPoint(_tempCamNormal, coplanarPoint);
+
+  if (_tempRay.intersectPlane(_tempPlane, _tempTarget)) {
+    result.copy(_tempTarget);
+  } else {
+    result.copy(coplanarPoint);
   }
 
   return result;

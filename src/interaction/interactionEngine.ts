@@ -5,7 +5,7 @@ import { classifyHandPose } from '../gestures/handPose';
 import { TwoHandGestureTracker } from '../gestures/twoHandGesture';
 import { projectNormalizedToScreen } from '../gestures/geometry';
 import { hitTestInteractables, isHandEngagedWithModel, ScreenInteractable } from './hitTesting';
-import { screenToNDC, unprojectToWorldPlane, worldToScreen } from './coordinateMapping';
+import { screenToNDC, unprojectToCameraPlane, unprojectToWorldPlane, worldToScreen } from './coordinateMapping';
 import { GESTURE_CONFIG } from '../config/gestureConfig';
 import { ModelInteractable } from '../models/types';
 import { HandTrackingData, SingleHandPoseResult } from '../gestures/types';
@@ -53,6 +53,15 @@ class InteractionEngine {
   private readonly _lastScreenPos = { x: 0, y: 0 };
   private _lastActiveHandIdx: 0 | 1 = 0;
 
+  // Mouse fallback interaction state
+  private _mouseActive = false;
+  private _mouseDragging = false;
+  private readonly _mouseScreenPos = { x: 0, y: 0 };
+  private readonly _mousePlaneAnchor = new THREE.Vector3();
+  private _lastScreenInteractables: ScreenInteractable[] = [];
+  private _lastCamera: THREE.Camera | null = null;
+  private _lastScreenSize = { width: 1, height: 1 };
+
   // Status throttling
   private lastStatusUpdateMs = 0;
   private currentStatusText = 'READY // AWAITING INPUT';
@@ -98,9 +107,16 @@ class InteractionEngine {
   }
 
   public setInteractables(list: ModelInteractable[]): void {
+    if (this.grabbedInteractableId) {
+      const prev = this.getInteractableById(this.grabbedInteractableId);
+      prev?.onRelease?.();
+    }
     this.interactables = list;
     this.hoveredInteractableId = null;
     this.grabbedInteractableId = null;
+    this._mouseDragging = false;
+    this.sm0.reset();
+    this.sm1.reset();
     if (this.lockedInteractableId && !list.some((item) => item.id === this.lockedInteractableId)) {
       this.lockedInteractableId = null;
     }
@@ -111,6 +127,9 @@ class InteractionEngine {
   }
 
   public resetTransform(): void {
+    if (this.grabbedInteractableId) {
+      this.getInteractableById(this.grabbedInteractableId)?.onRelease?.();
+    }
     this._modelPosition.set(0, 0, 0);
     this._modelEuler.set(0, 0, 0);
     this._targetEuler.set(0, 0, 0);
@@ -119,6 +138,78 @@ class InteractionEngine {
     this._rotVelocityX = 0;
     this._rotVelocityY = 0;
     this._fistTrackingActive = false;
+    this.hoveredInteractableId = null;
+    this.lockedInteractableId = null;
+    this.grabbedInteractableId = null;
+    this._mouseDragging = false;
+    this.twoHandTracker.reset();
+  }
+
+  public setMouseCursor(screenX: number, screenY: number): void {
+    this._mouseScreenPos.x = screenX;
+    this._mouseScreenPos.y = screenY;
+    this._mouseActive = true;
+  }
+
+  public clearMouseCursor(): void {
+    this.endMouseDrag();
+    this._mouseActive = false;
+    this.hoveredInteractableId = null;
+    this.lockedInteractableId = null;
+  }
+
+  public beginMouseDrag(screenX: number, screenY: number): boolean {
+    this.setMouseCursor(screenX, screenY);
+
+    const hit = hitTestInteractables(
+      this._mouseScreenPos,
+      this._lastScreenInteractables,
+      this.hoveredInteractableId,
+      46,
+      1.2
+    );
+
+    if (!hit.hoveredId) {
+      return false;
+    }
+
+    const target = this.getInteractableById(hit.hoveredId);
+    if (!target) return false;
+
+    this.hoveredInteractableId = hit.hoveredId;
+    this.lockedInteractableId = hit.hoveredId;
+    this.grabbedInteractableId = hit.hoveredId;
+    this._mouseDragging = true;
+    this._mousePlaneAnchor.copy(target.worldPosition);
+
+    if (this._lastCamera && this._lastScreenSize.width > 0 && this._lastScreenSize.height > 0) {
+      const ndc = screenToNDC(screenX, screenY, this._lastScreenSize.width, this._lastScreenSize.height);
+      unprojectToCameraPlane(ndc.x, ndc.y, this._lastCamera, this._mousePlaneAnchor, this._cursorWorldPos);
+    }
+
+    this._grabOffset.subVectors(target.worldPosition, this._cursorWorldPos);
+    this._lastHandPos.copy(this._cursorWorldPos);
+    useAppStore.getState().setSelectedPartInfo(target.info);
+    return true;
+  }
+
+  public endMouseDrag(): void {
+    if (this._mouseDragging && this.grabbedInteractableId) {
+      const target = this.getInteractableById(this.grabbedInteractableId);
+      target?.onRelease?.();
+    }
+    this._mouseDragging = false;
+    this.grabbedInteractableId = null;
+  }
+
+  private pushStatus(timestamp: number, statusString: string): void {
+    if (timestamp - this.lastStatusUpdateMs >= 100) {
+      if (statusString !== this.currentStatusText) {
+        this.currentStatusText = statusString;
+        useAppStore.getState().setActiveGestureLabel(statusString);
+      }
+      this.lastStatusUpdateMs = timestamp;
+    }
   }
 
   /**
@@ -126,6 +217,9 @@ class InteractionEngine {
    */
   public update(camera: THREE.Camera, screenWidth: number, screenHeight: number, delta: number): void {
     const timestamp = performance.now();
+    this._lastCamera = camera;
+    this._lastScreenSize.width = screenWidth;
+    this._lastScreenSize.height = screenHeight;
 
     // 1. Calculate model center on screen
     const modelScreen = worldToScreen(this._modelPosition, camera, screenWidth, screenHeight);
@@ -142,6 +236,66 @@ class InteractionEngine {
         radius: item.screenRadiusPx ?? GESTURE_CONFIG.ATOM_HOVER_RADIUS,
       };
     });
+    this._lastScreenInteractables = screenInteractables;
+
+    const { cameraStatus, devMode } = useAppStore.getState();
+
+    // Mouse exploration mode (?dev=1 overrides to simulated hand tracking)
+    if (cameraStatus !== 'granted' && !devMode) {
+      if (cameraStatus === 'mouse') {
+        let mouseStatus = 'MOUSE MODE // DRAG BG TO ORBIT • SCROLL TO ZOOM • CLICK/DRAG PARTICLES';
+
+        if (this._mouseDragging && this.grabbedInteractableId) {
+          const ndc = screenToNDC(this._mouseScreenPos.x, this._mouseScreenPos.y, screenWidth, screenHeight);
+          unprojectToCameraPlane(ndc.x, ndc.y, camera, this._mousePlaneAnchor, this._cursorWorldPos);
+          this._tempWorldDelta.subVectors(this._cursorWorldPos, this._lastHandPos);
+          this._lastHandPos.copy(this._cursorWorldPos);
+          this._targetDragWorldPos.addVectors(this._cursorWorldPos, this._grabOffset);
+
+          if (this.grabbedInteractableId === 'nucleus' || this.grabbedInteractableId === 'water_oxygen') {
+            this._modelPosition.add(this._tempWorldDelta);
+            mouseStatus = 'MOUSE: MOVING MODEL CORE';
+          } else {
+            const target = this.getInteractableById(this.grabbedInteractableId);
+            if (target?.onDrag) {
+              target.onDrag(this._tempWorldDelta, this._targetDragWorldPos);
+              mouseStatus = `MOUSE: DRAGGING ${target.info.title.toUpperCase()}`;
+            }
+          }
+        } else if (this._mouseActive) {
+          const hitTest = hitTestInteractables(
+            this._mouseScreenPos,
+            screenInteractables,
+            this.hoveredInteractableId,
+            46,
+            1.2
+          );
+          this.hoveredInteractableId = hitTest.hoveredId;
+          this.lockedInteractableId = hitTest.hoveredId;
+          if (this.hoveredInteractableId) {
+            const item = this.getInteractableById(this.hoveredInteractableId);
+            if (item) {
+              mouseStatus = `MOUSE: ${item.info.title.toUpperCase()} // CLICK TO INSPECT • DRAG TO PULL`;
+            }
+          }
+        } else {
+          this.hoveredInteractableId = null;
+          this.lockedInteractableId = null;
+        }
+
+        this.pushStatus(timestamp, mouseStatus);
+      } else {
+        this.hoveredInteractableId = null;
+        this.lockedInteractableId = null;
+        this.grabbedInteractableId = null;
+      }
+
+      const rotSmooth = 1.0 - Math.exp(-22 * delta);
+      this._modelEuler.x += (this._targetEuler.x - this._modelEuler.x) * rotSmooth;
+      this._modelEuler.y += (this._targetEuler.y - this._modelEuler.y) * rotSmooth;
+      this._modelQuaternion.setFromEuler(this._modelEuler);
+      return;
+    }
 
     // 3. Process hands from landmarkStore
     const hand0 = landmarkStore.hands[0];
@@ -521,13 +675,7 @@ class InteractionEngine {
     this._modelQuaternion.setFromEuler(this._modelEuler);
 
     // 11. Throttle HUD text updates to 10 Hz
-    if (timestamp - this.lastStatusUpdateMs >= 100) {
-      if (statusString !== this.currentStatusText) {
-        this.currentStatusText = statusString;
-        useAppStore.getState().setActiveGestureLabel(statusString);
-      }
-      this.lastStatusUpdateMs = timestamp;
-    }
+    this.pushStatus(timestamp, statusString);
   }
 }
 

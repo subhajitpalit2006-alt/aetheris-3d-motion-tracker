@@ -11,8 +11,8 @@ export const CameraGate: React.FC = () => {
   const setCameraStatus = useAppStore((state) => state.setCameraStatus);
   const [isInitializing, setIsInitializing] = useState(false);
 
-  // If already granted, don't show the gate
-  if (cameraStatus === 'granted') return null;
+  // If camera is granted or user chose mouse exploration mode, hide the gate
+  if (cameraStatus === 'granted' || cameraStatus === 'mouse') return null;
 
   const handleEnableCamera = async () => {
     setIsInitializing(true);
@@ -45,7 +45,7 @@ export const CameraGate: React.FC = () => {
   };
 
   const handleDismissToMouse = () => {
-    setCameraStatus('denied', 'Proceeding with mouse orbit mode');
+    setCameraStatus('mouse');
   };
 
   return (

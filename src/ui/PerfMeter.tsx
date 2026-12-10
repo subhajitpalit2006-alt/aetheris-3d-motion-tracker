@@ -1,10 +1,19 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { useAppStore } from '../store/useAppStore';
 
 export const PerfMeter: React.FC = () => {
   const isPerfMeterOpen = useAppStore((state) => state.isPerfMeterOpen);
   const fpsData = useAppStore((state) => state.fpsData);
   const cameraStatus = useAppStore((state) => state.cameraStatus);
+  const [isNarrow, setIsNarrow] = useState(
+    typeof window !== 'undefined' ? window.innerWidth < 1024 : false
+  );
+
+  useEffect(() => {
+    const handleResize = () => setIsNarrow(window.innerWidth < 1024);
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
 
   if (!isPerfMeterOpen) return null;
 
@@ -16,16 +25,19 @@ export const PerfMeter: React.FC = () => {
       className="glass-panel"
       style={{
         position: 'absolute',
-        top: 72,
-        right: 360,
+        ...(isNarrow
+          ? { bottom: 68, left: '50%', transform: 'translateX(-50%)' }
+          : { top: 72, left: '50%', transform: 'translateX(-50%)' }),
         zIndex: 25,
         borderRadius: 6,
-        padding: '8px 12px',
+        padding: '7px 12px',
         display: 'flex',
         alignItems: 'center',
-        gap: 14,
+        gap: 12,
         fontSize: 11,
         fontFamily: 'monospace',
+        whiteSpace: 'nowrap',
+        pointerEvents: 'none',
       }}
     >
       <div>

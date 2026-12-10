@@ -4,13 +4,14 @@ import { ELEMENTS } from '../data/elements';
 import { interactionEngine } from '../interaction/interactionEngine';
 import { cameraService } from '../tracking/cameraService';
 import { handTracker } from '../tracking/handTracker';
-import { HelpCircle, Activity, RotateCcw, Eye, Layers, LogOut } from 'lucide-react';
+import { HelpCircle, Activity, RotateCcw, Eye, Layers, LogOut, Video } from 'lucide-react';
 
 export const Hud: React.FC = () => {
   const selectedModelId = useAppStore((state) => state.selectedModelId);
   const selectedElementKey = useAppStore((state) => state.selectedElementKey);
   const element = ELEMENTS[selectedElementKey] || ELEMENTS['C'];
 
+  const cameraStatus = useAppStore((state) => state.cameraStatus);
   const isPerfMeterOpen = useAppStore((state) => state.isPerfMeterOpen);
   const setPerfMeterOpen = useAppStore((state) => state.setPerfMeterOpen);
   const setTutorialOpen = useAppStore((state) => state.setTutorialOpen);
@@ -21,19 +22,30 @@ export const Hud: React.FC = () => {
   const setModelPickerOpen = useAppStore((state) => state.setModelPickerOpen);
   const setCameraStatus = useAppStore((state) => state.setCameraStatus);
   const setActiveGestureLabel = useAppStore((state) => state.setActiveGestureLabel);
+  const triggerOrbitReset = useAppStore((state) => state.triggerOrbitReset);
 
   const handleResetOrientation = () => {
     interactionEngine.resetTransform();
+    triggerOrbitReset();
   };
 
   const handleExitSession = () => {
     handTracker.stop();
     cameraService.stopCamera();
     interactionEngine.resetTransform();
+    triggerOrbitReset();
     setModelPickerOpen(false);
     setTutorialOpen(false);
     setActiveGestureLabel('RAISE HAND IN FRONT OF WEBCAM TO INTERACT');
     setCameraStatus('prompt');
+  };
+
+  const handleCameraButton = () => {
+    if (cameraStatus === 'granted') {
+      setWebcamPreviewOpen(!isWebcamPreviewOpen);
+    } else {
+      setCameraStatus('prompt');
+    }
   };
 
   const isWater = selectedModelId === 'water_molecule';
@@ -107,7 +119,9 @@ export const Hud: React.FC = () => {
         style={{
           display: 'flex',
           alignItems: 'center',
-          gap: 10,
+          justifyContent: 'flex-end',
+          flexWrap: 'wrap',
+          gap: 8,
           pointerEvents: 'auto',
         }}
       >
@@ -125,20 +139,20 @@ export const Hud: React.FC = () => {
         <button
           className="tech-button"
           onClick={handleResetOrientation}
-          title="Reset Model Position, Orientation, and Scale"
+          title="Reset Model Position, Orientation, Scale, and Camera"
         >
           <RotateCcw size={13} />
           <span>Reset</span>
         </button>
 
-        {/* Webcam Preview Toggle */}
+        {/* Webcam Preview Toggle or Enable Camera */}
         <button
-          className={`tech-button ${isWebcamPreviewOpen ? 'active' : ''}`}
-          onClick={() => setWebcamPreviewOpen(!isWebcamPreviewOpen)}
-          title="Toggle Webcam Preview"
+          className={`tech-button ${cameraStatus === 'granted' && isWebcamPreviewOpen ? 'active' : ''}`}
+          onClick={handleCameraButton}
+          title={cameraStatus === 'granted' ? 'Toggle Webcam Preview' : 'Enable Webcam Hand Tracking'}
         >
-          <Eye size={13} />
-          <span>Cam View</span>
+          {cameraStatus === 'granted' ? <Eye size={13} /> : <Video size={13} />}
+          <span>{cameraStatus === 'granted' ? 'Cam View' : 'Enable Cam'}</span>
         </button>
 
         {/* Perf Meter Toggle */}
