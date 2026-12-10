@@ -2,9 +2,12 @@
 
 > Touchless 3D spatial object manipulation driven by local webcam computer vision, pure geometric gesture recognition, and Three.js physics.
 
+[![Live Demo](https://img.shields.io/badge/Live_Demo-Launch_AETHERIS-00f0ff?style=for-the-badge&logo=githubpages&logoColor=050811)](https://subhajitpalit2006-alt.github.io/aetheris-3d-motion-tracker/)
 ![Stack](https://img.shields.io/badge/Stack-React_18_%7C_Three.js_%7C_MediaPipe_%7C_Vite_%7C_TypeScript-00f0ff?style=for-the-badge)
 ![License](https://img.shields.io/badge/License-MIT-blue?style=for-the-badge)
 ![Status](https://img.shields.io/badge/Build-Passing-10b981?style=for-the-badge)
+
+**Open directly in your browser (no cloning or setup required):** [https://subhajitpalit2006-alt.github.io/aetheris-3d-motion-tracker/](https://subhajitpalit2006-alt.github.io/aetheris-3d-motion-tracker/)
 
 ---
 
