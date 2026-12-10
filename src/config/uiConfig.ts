@@ -25,6 +25,9 @@ export const UI_CONFIG = {
   // Breakpoints
   MOBILE_BREAKPOINT: 860, // Screen width at which InfoPanel shifts to bottom sheet
 
+  // Repository link for Exit / Return to GitHub
+  GITHUB_REPO_URL: 'https://github.com/subhajitpalit2006-alt/aetheris-3d-motion-tracker',
+
   // Z-Indices
   Z_INDEX: {
     SCENE: 0,

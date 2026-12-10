@@ -2,7 +2,9 @@ import React from 'react';
 import { useAppStore } from '../store/useAppStore';
 import { ELEMENTS } from '../data/elements';
 import { interactionEngine } from '../interaction/interactionEngine';
-import { HelpCircle, Activity, RotateCcw, Eye, Layers } from 'lucide-react';
+import { cameraService } from '../tracking/cameraService';
+import { handTracker } from '../tracking/handTracker';
+import { HelpCircle, Activity, RotateCcw, Eye, Layers, LogOut } from 'lucide-react';
 
 export const Hud: React.FC = () => {
   const selectedModelId = useAppStore((state) => state.selectedModelId);
@@ -16,9 +18,22 @@ export const Hud: React.FC = () => {
   const setWebcamPreviewOpen = useAppStore((state) => state.setWebcamPreviewOpen);
   const toggleModelPicker = useAppStore((state) => state.toggleModelPicker);
   const isModelPickerOpen = useAppStore((state) => state.isModelPickerOpen);
+  const setModelPickerOpen = useAppStore((state) => state.setModelPickerOpen);
+  const setCameraStatus = useAppStore((state) => state.setCameraStatus);
+  const setActiveGestureLabel = useAppStore((state) => state.setActiveGestureLabel);
 
   const handleResetOrientation = () => {
     interactionEngine.resetTransform();
+  };
+
+  const handleExitSession = () => {
+    handTracker.stop();
+    cameraService.stopCamera();
+    interactionEngine.resetTransform();
+    setModelPickerOpen(false);
+    setTutorialOpen(false);
+    setActiveGestureLabel('RAISE HAND IN FRONT OF WEBCAM TO INTERACT');
+    setCameraStatus('prompt');
   };
 
   const isWater = selectedModelId === 'water_molecule';
@@ -144,6 +159,16 @@ export const Hud: React.FC = () => {
         >
           <HelpCircle size={13} />
           <span>Guide</span>
+        </button>
+
+        {/* Exit Session / Stop Camera */}
+        <button
+          className="tech-button danger"
+          onClick={handleExitSession}
+          title="Stop Camera & Exit to Menu"
+        >
+          <LogOut size={13} />
+          <span>Exit</span>
         </button>
       </div>
     </header>

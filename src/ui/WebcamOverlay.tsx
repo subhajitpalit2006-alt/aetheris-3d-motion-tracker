@@ -72,6 +72,7 @@ export const WebcamOverlay: React.FC<{
     return () => {
       isCancelled = true;
       handTracker.stop();
+      video.srcObject = null;
     };
   }, [cameraStatus, videoRef, canvasRef]);
 

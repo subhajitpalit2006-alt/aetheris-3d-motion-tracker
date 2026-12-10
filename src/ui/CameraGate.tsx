@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { useAppStore } from '../store/useAppStore';
+import { UI_CONFIG } from '../config/uiConfig';
 import { cameraService } from '../tracking/cameraService';
 import { handTracker } from '../tracking/handTracker';
-import { Video, ShieldCheck, AlertTriangle, MousePointer } from 'lucide-react';
+import { Video, ShieldCheck, AlertTriangle, MousePointer, ArrowLeft } from 'lucide-react';
 
 export const CameraGate: React.FC = () => {
   const cameraStatus = useAppStore((state) => state.cameraStatus);
@@ -140,6 +141,24 @@ export const CameraGate: React.FC = () => {
                 Continue with Mouse
               </button>
             </div>
+
+            <a
+              href={UI_CONFIG.GITHUB_REPO_URL}
+              className="tech-button"
+              style={{
+                width: '100%',
+                justifyContent: 'center',
+                padding: '8px',
+                fontSize: 11,
+                color: '#94a3b8',
+                textDecoration: 'none',
+                background: 'transparent',
+                borderColor: 'rgba(148, 163, 184, 0.25)',
+              }}
+            >
+              <ArrowLeft size={12} />
+              <span>Exit to GitHub Repository</span>
+            </a>
           </>
         ) : (
           <>
@@ -220,6 +239,23 @@ export const CameraGate: React.FC = () => {
                 <MousePointer size={12} />
                 <span>Or explore with mouse orbit / zoom</span>
               </button>
+
+              <a
+                href={UI_CONFIG.GITHUB_REPO_URL}
+                className="tech-button"
+                style={{
+                  justifyContent: 'center',
+                  padding: '8px',
+                  fontSize: 11,
+                  color: '#94a3b8',
+                  textDecoration: 'none',
+                  background: 'transparent',
+                  borderColor: 'rgba(148, 163, 184, 0.25)',
+                }}
+              >
+                <ArrowLeft size={12} />
+                <span>Exit to GitHub Repository</span>
+              </a>
             </div>
           </>
         )}
