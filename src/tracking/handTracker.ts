@@ -49,8 +49,12 @@ class HandTracker {
   public async initialize(): Promise<void> {
     if (this.handLandmarker) return;
 
-    // Load local WASM files from /public/wasm
-    const vision = await FilesetResolver.forVisionTasks('/wasm');
+    // Load local WASM files from public/wasm (respecting Vite BASE_URL for root or subpath hosting)
+    const baseUrl = import.meta.env.BASE_URL.endsWith('/')
+      ? import.meta.env.BASE_URL
+      : `${import.meta.env.BASE_URL}/`;
+    const vision = await FilesetResolver.forVisionTasks(`${baseUrl}wasm`);
+    const modelAssetPath = `${baseUrl}models/hand_landmarker.task`;
 
     // Use CPU delegate for robust, bug-free multi-hand tensor tracking on desktop browsers.
     // Desktop WebGL GPU delegate suffers from a known single-texture allocation limitation
@@ -58,7 +62,7 @@ class HandTracker {
     try {
       this.handLandmarker = await HandLandmarker.createFromOptions(vision, {
         baseOptions: {
-          modelAssetPath: '/models/hand_landmarker.task',
+          modelAssetPath,
           delegate: 'CPU',
         },
         runningMode: 'VIDEO',
@@ -72,7 +76,7 @@ class HandTracker {
       console.warn('CPU delegate initialization failed, attempting GPU fallback:', cpuError);
       this.handLandmarker = await HandLandmarker.createFromOptions(vision, {
         baseOptions: {
-          modelAssetPath: '/models/hand_landmarker.task',
+          modelAssetPath,
           delegate: 'GPU',
         },
         runningMode: 'VIDEO',
