@@ -55,8 +55,8 @@ export class HandGestureStateMachine {
 
     this.lastValidTimestamp = timestamp;
 
-    // Update internal pinch memory
-    if (pose === 'PINCH') {
+    // Update internal pinch memory: maintain hysteresis while actively dragging
+    if (this.currentState === 'PINCH_ACTIVE' || pose === 'PINCH') {
       this.wasPinching = true;
     } else if (pose === 'OPEN_PALM' || pose === 'IDLE') {
       this.wasPinching = false;
@@ -102,7 +102,9 @@ export class HandGestureStateMachine {
         this.candidateFrames++;
         const requiredFrames = desiredState === 'IDLE'
           ? GESTURE_CONFIG.EXIT_FRAMES
-          : GESTURE_CONFIG.ENTER_FRAMES;
+          : (isHoveringInteractable && desiredState === 'PINCH_ACTIVE'
+              ? Math.min(2, GESTURE_CONFIG.ENTER_FRAMES)
+              : GESTURE_CONFIG.ENTER_FRAMES);
 
         if (this.candidateFrames >= requiredFrames) {
           this.currentState = desiredState;

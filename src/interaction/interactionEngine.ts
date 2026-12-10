@@ -47,6 +47,7 @@ class InteractionEngine {
   private lockedInteractableId: string | null = null;
   private grabbedInteractableId: string | null = null;
   private readonly _grabOffset = new THREE.Vector3();
+  private readonly _targetDragWorldPos = new THREE.Vector3();
   private readonly _lastHandPos = new THREE.Vector3();
   private readonly _tempWorldDelta = new THREE.Vector3();
   private readonly _lastScreenPos = { x: 0, y: 0 };
@@ -255,10 +256,15 @@ class InteractionEngine {
     );
     this.hoveredInteractableId = hitTest.hoveredId;
 
-    // Direct Catch & Pointing Lock:
-    // Moving the reticle over any particle catches it immediately and opens its educational info panel
+    // Direct Catch & Clean Deselection:
+    // Moving the reticle over any particle catches it immediately and opens its educational info panel.
+    // Moving the reticle away into empty space cleanly deselects it and closes the panel.
+    // An OPEN_PALM gesture immediately deselects without dragging.
     if (activeHand) {
-      if (this.hoveredInteractableId) {
+      if (this.grabbedInteractableId) {
+        // While dragging: keep lock pinned to the grabbed particle
+        this.lockedInteractableId = this.grabbedInteractableId;
+      } else if (this.hoveredInteractableId) {
         if (this.lockedInteractableId !== this.hoveredInteractableId) {
           this.lockedInteractableId = this.hoveredInteractableId;
           const target = this.getInteractableById(this.lockedInteractableId);
@@ -266,9 +272,27 @@ class InteractionEngine {
             useAppStore.getState().setSelectedPartInfo(target.info);
           }
         }
-      } else if (activePose?.pose === 'POINT' && hitTest.distance > GESTURE_CONFIG.OBJECT_SELECTION_RADIUS * 2.5) {
-        // Pointing into empty space releases the lock
+      } else {
+        // Reticle is in empty space and not dragging: cleanly deselect
+        if (this.lockedInteractableId !== null) {
+          this.lockedInteractableId = null;
+          useAppStore.getState().setSelectedPartInfo(null);
+        }
+      }
+
+      // Explicit OPEN_PALM gesture: immediate clear of any hover or lock
+      if (activePose?.pose === 'OPEN_PALM' && !this.grabbedInteractableId) {
+        this.hoveredInteractableId = null;
+        if (this.lockedInteractableId !== null) {
+          this.lockedInteractableId = null;
+          useAppStore.getState().setSelectedPartInfo(null);
+        }
+      }
+    } else {
+      // Active hand lost: cleanly deselect if not dragging
+      if (!this.grabbedInteractableId && this.lockedInteractableId !== null) {
         this.lockedInteractableId = null;
+        useAppStore.getState().setSelectedPartInfo(null);
       }
     }
 
@@ -359,9 +383,10 @@ class InteractionEngine {
         }
 
         if (this.grabbedInteractableId) {
-          // Apply drag to the specifically grabbed particle
+          // Direct 3D tracking: calculate absolute target world position and frame delta
           this._tempWorldDelta.subVectors(this._cursorWorldPos, this._lastHandPos);
           this._lastHandPos.copy(this._cursorWorldPos);
+          this._targetDragWorldPos.addVectors(this._cursorWorldPos, this._grabOffset);
 
           if (this.grabbedInteractableId === 'nucleus' || this.grabbedInteractableId === 'water_oxygen') {
             // Move whole model when nucleus is grabbed
@@ -371,7 +396,7 @@ class InteractionEngine {
             // Move specific subatomic part (electron)
             const target = this.getInteractableById(this.grabbedInteractableId);
             if (target && target.onDrag) {
-              target.onDrag(this._tempWorldDelta);
+              target.onDrag(this._tempWorldDelta, this._targetDragWorldPos);
               statusString = `PINCH: DRAGGING ${target.info.title.toUpperCase()}`;
             }
           }

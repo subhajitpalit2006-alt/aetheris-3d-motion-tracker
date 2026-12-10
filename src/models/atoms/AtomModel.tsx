@@ -11,6 +11,7 @@ import { interactionEngine } from '../../interaction/interactionEngine';
 // Pre-allocated temporary vectors to eliminate garbage collection
 const _tempCurWorld = new THREE.Vector3();
 const _tempTargetWorld = new THREE.Vector3();
+const _tempTargetLocal = new THREE.Vector3();
 const _tempLocalDelta = new THREE.Vector3();
 const _tempSpringForce = new THREE.Vector3();
 const _tempDampingForce = new THREE.Vector3();
@@ -173,27 +174,41 @@ export const AtomModel: React.FC<{
           title: `Electron [Shell ${el.shellIndex + 1}]`,
           description: `Elementary particle with negative elementary charge (-1 e). Bound in principal energy level n = ${el.shellIndex + 1} of ${element.name} (${element.symbol}).`,
         },
-        onDrag: (worldDelta: THREE.Vector3) => {
+        onDrag: (worldDelta: THREE.Vector3, targetWorldPos?: THREE.Vector3) => {
           if (!el.isDragging) {
             el.isDragging = true;
             el.velocity.set(0, 0, 0);
           }
-          // Transform world delta into shell group local coordinate space
+          // Direct 3D tracking: project target world position directly into shell group local coordinates
           const mesh = el.meshRef.current;
           const parent = mesh?.parent;
           if (mesh && parent) {
-            mesh.getWorldPosition(_tempCurWorld);
-            _tempTargetWorld.copy(_tempCurWorld).add(worldDelta);
-            parent.worldToLocal(_tempTargetWorld);
-            parent.worldToLocal(_tempCurWorld);
-            _tempLocalDelta.subVectors(_tempTargetWorld, _tempCurWorld);
-            el.dragOffset.add(_tempLocalDelta);
+            parent.updateWorldMatrix(true, false);
+            if (targetWorldPos) {
+              _tempTargetLocal.copy(targetWorldPos);
+              parent.worldToLocal(_tempTargetLocal);
+              const nominalX = Math.cos(el.orbitAngle) * (shellsData[el.shellIndex]?.radius ?? 1.5);
+              const nominalY = Math.sin(el.orbitAngle) * (shellsData[el.shellIndex]?.radius ?? 1.5);
+              el.dragOffset.set(
+                _tempTargetLocal.x - nominalX,
+                _tempTargetLocal.y - nominalY,
+                _tempTargetLocal.z
+              );
+            } else {
+              mesh.getWorldPosition(_tempCurWorld);
+              _tempTargetWorld.copy(_tempCurWorld).add(worldDelta);
+              parent.worldToLocal(_tempTargetWorld);
+              parent.worldToLocal(_tempCurWorld);
+              _tempLocalDelta.subVectors(_tempTargetWorld, _tempCurWorld);
+              el.dragOffset.add(_tempLocalDelta);
+            }
           } else {
             el.dragOffset.add(worldDelta);
           }
         },
         onRelease: () => {
           el.isDragging = false;
+          el.velocity.set(0, 0, 0);
         },
       });
     });

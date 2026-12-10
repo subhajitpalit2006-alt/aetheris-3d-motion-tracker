@@ -11,7 +11,7 @@ export const GESTURE_CONFIG = {
 
   // Pinch Detection & Hysteresis (Ratio: Distance(ThumbTip, IndexTip) / RefScale)
   PINCH_START_THRESHOLD: 0.38,
-  PINCH_RELEASE_THRESHOLD: 0.52,
+  PINCH_RELEASE_THRESHOLD: 0.55,
 
   // Fist Detection (Max curl ratio of fingertips 8, 12, 16, 20 to palm/wrist)
   FIST_THRESHOLD: 0.65,

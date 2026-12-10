@@ -52,6 +52,18 @@ export function classifyHandPose(
   const isAllCurledFist = indexCurled && curledCount >= 3 && !indexExtended && !middleExtended;
   const isFist = isAllCurledFist && (fistCurlRatio < GESTURE_CONFIG.FIST_THRESHOLD || !isPinching);
 
+  // If already actively pinching/dragging, maintain PINCH priority over accidental fist curl
+  if (wasPinching && isPinching) {
+    return {
+      pose: 'PINCH',
+      referenceScale: refScale,
+      pinchRatio,
+      fistCurlRatio,
+      isIndexExtended: indexExtended,
+      confidence: 0.95,
+    };
+  }
+
   // If all fingers are tightly clenched into a ball, classify as FIST
   if (isFist && (!isPinching || fistCurlRatio < 0.45)) {
     return {

@@ -70,21 +70,21 @@ export const WaterMolecule: React.FC<{
           title: 'Hydrogen Atom 1 (Covalently Bonded)',
           description: 'Shares an electron pair with Oxygen. Partial positive charge creates hydrogen bonding dipole.',
         },
-        onDrag: (worldDelta: THREE.Vector3) => {
+        onDrag: (worldDelta: THREE.Vector3, targetWorldPos?: THREE.Vector3) => {
           h1Dragging.current = true;
+          h1Vel.current.set(0, 0, 0);
           const parent = h1MeshRef.current?.parent;
-          if (parent && h1MeshRef.current) {
-            const curWorld = new THREE.Vector3();
-            h1MeshRef.current.getWorldPosition(curWorld);
-            const targetWorld = curWorld.clone().add(worldDelta);
-            const localDelta = parent.worldToLocal(targetWorld).sub(parent.worldToLocal(curWorld));
-            h1Offset.current.add(localDelta);
+          if (parent && targetWorldPos) {
+            parent.updateWorldMatrix(true, false);
+            const targetLocal = parent.worldToLocal(targetWorldPos.clone());
+            h1Offset.current.subVectors(targetLocal, h1Nominal);
           } else {
             h1Offset.current.add(worldDelta);
           }
         },
         onRelease: () => {
           h1Dragging.current = false;
+          h1Vel.current.set(0, 0, 0);
         },
       },
       {
@@ -99,21 +99,21 @@ export const WaterMolecule: React.FC<{
           title: 'Hydrogen Atom 2 (Covalently Bonded)',
           description: 'Shares an electron pair with Oxygen at 104.5° angle. Partial positive charge generates surface tension and solvent capability.',
         },
-        onDrag: (worldDelta: THREE.Vector3) => {
+        onDrag: (worldDelta: THREE.Vector3, targetWorldPos?: THREE.Vector3) => {
           h2Dragging.current = true;
+          h2Vel.current.set(0, 0, 0);
           const parent = h2MeshRef.current?.parent;
-          if (parent && h2MeshRef.current) {
-            const curWorld = new THREE.Vector3();
-            h2MeshRef.current.getWorldPosition(curWorld);
-            const targetWorld = curWorld.clone().add(worldDelta);
-            const localDelta = parent.worldToLocal(targetWorld).sub(parent.worldToLocal(curWorld));
-            h2Offset.current.add(localDelta);
+          if (parent && targetWorldPos) {
+            parent.updateWorldMatrix(true, false);
+            const targetLocal = parent.worldToLocal(targetWorldPos.clone());
+            h2Offset.current.subVectors(targetLocal, h2Nominal);
           } else {
             h2Offset.current.add(worldDelta);
           }
         },
         onRelease: () => {
           h2Dragging.current = false;
+          h2Vel.current.set(0, 0, 0);
         },
       },
     ];

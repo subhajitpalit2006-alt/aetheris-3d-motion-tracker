@@ -10,7 +10,7 @@ export interface ModelInteractable {
   radius: number; // in world units
   screenRadiusPx?: number;
   info: SelectedPartInfo;
-  onDrag?: (worldDelta: THREE.Vector3) => void;
+  onDrag?: (worldDelta: THREE.Vector3, targetWorldPos?: THREE.Vector3) => void;
   onRelease?: () => void;
 }
 
